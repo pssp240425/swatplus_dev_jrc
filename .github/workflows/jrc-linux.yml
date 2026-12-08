@@ -27,7 +27,7 @@ jobs:
           ls -l build/swatplus-*; file build/swatplus-*
       - name: Regression check (Gibbs CT, Shorter NT)
         run: |
-          EXE=$(ls build/swatplus-* | grep -v '\.' | head -1 || ls build/swatplus-* | head -1)
+          EXE=$(find build -maxdepth 1 -type f -name 'swatplus-*' -perm -u+x | head -1)
           WORK=$PWD/jrc_check bash test/jrc/run_check.sh "$EXE" | tee jrc_check.txt
       - uses: actions/upload-artifact@v4
         if: always()
