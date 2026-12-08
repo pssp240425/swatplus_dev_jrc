@@ -59,6 +59,16 @@
                                       !! J = dom_jmax * x / (dom_k + x), x = dom_frac * decomposed C; 0 = no cap (J = x)
       real :: dom_k = 0.              !! jrc20261205b: half-saturation (kg C/ha/d); 0 = dom_jmax
       real :: csat_silt = 0.5         !! jrc20261204b: share of USDA silt counted in the < 20 um fraction
+      integer :: sfo_on = 0           !! jrc20261207a: surface organic layer (DayCent surface som2 analogue), NOT counted as
+                                      !! soil: decomposed surface residue (after surf_resp_frac) goes to an HRU surface pool
+                                      !! (sfo_module) instead of layer-1 litter; it decays (respired, N/P to layer-1 mineral
+                                      !! pools) at sfo_k and moves to layer-1 slow humus (no CO2) at sfo_mix, both x the
+                                      !! surface temp-water factor; tillage moves emix of it into the tilled layers' slow humus
+      real :: sfo_mix = 0.0014        !! jrc20261207a: 1/d (DayCent CMIX 0.5/yr)
+      real :: sfo_k = 0.0003          !! jrc20261207a: 1/d (DayCent DEC5(1) ~0.1/yr)
+      real :: sfo_bmix = 1.0          !! jrc20261207b: with sfo_on, multiplier on the biomix transfer of surface residue
+                                      !! to soil; biomix also moves that share of the sfo layer (as DayCent CULT W moves
+                                      !! CULTRA(6) of all surface pools). 1 = as before, 0 = no biomix of surface material
       real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
                                       !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
       real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)

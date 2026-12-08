@@ -39,7 +39,8 @@
       use hru_module
       
       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
-      use carbon_module, only : mix_fix
+      use carbon_module, only : mix_fix, sfo_on, sfo_bmix
+      use sfo_module, only : sfo, sfo_to_hs
       implicit none
       
       external :: mgt_tillfactor,  fcgd
@@ -59,6 +60,8 @@
       real :: frac_mixed = 0.          !               |
       type (organic_mass), dimension(:), allocatable :: surf0   !! jrc20261130c: surface residue mixed in (once)
       real :: frac_non_mixed = 0.      !               |
+      real :: sbm = 1.                 !! jrc20261207b: surface-material biomix multiplier (sfo_bmix if sfo_on)
+      type (organic_mass) :: sfo_bm, sfo_lbm
       real, dimension(:), allocatable :: sol_mass    !              |mass of the soil layer
       real, dimension(:), allocatable :: sol_msm     !              |sol_mass mixed
       real, dimension(:), allocatable :: sol_msn     !              |sol_mass not mixed 
@@ -75,6 +78,8 @@
       logical :: bio_mix_event
 
        call pbal_mix_begin (jj)     !! P balance: book redistribution as till_mix
+      sbm = 1.
+      if (sfo_on == 1) sbm = sfo_bmix
       npmx = cs_db%num_pests
       bio_mix_event = .true.
       mix_mn = mnz
@@ -263,7 +268,7 @@
             end if
                 ! now add the amount of surface residue that is mixed into each layer.
                 ! surface residue is above-ground -> abg component
-                mix_org%surf_rsd = frac_dep(l) * avg_emix * pl_mass(jj)%abg_rsd(ipl)
+                mix_org%surf_rsd = frac_dep(l) * sbm * avg_emix * pl_mass(jj)%abg_rsd(ipl)
                 mix_org%rsd(ipl)%abg = mix_org%rsd(ipl)%abg + mix_org%surf_rsd
               enddo
             end do
@@ -271,7 +276,7 @@
             if (mix_fix == 1) then
               allocate (surf0(pcom(jj)%npl))
               do ipl = 1, pcom(jj)%npl
-                surf0(ipl) = avg_emix * pl_mass(jj)%abg_rsd(ipl)
+                surf0(ipl) = sbm * avg_emix * pl_mass(jj)%abg_rsd(ipl)
               end do
             end if
             do l = 1, soil(jj)%nly
@@ -290,7 +295,7 @@
                                                             frac_dep(l) * mix_org%rsd(ipl)
                 ! subtract the amount of surface residue added to the soil from the surface residue.
                 if (mix_fix == 0) then
-                mix_org%surf_rsd = frac_dep(l) * avg_emix * pl_mass(jj)%abg_rsd(ipl)
+                mix_org%surf_rsd = frac_dep(l) * sbm * avg_emix * pl_mass(jj)%abg_rsd(ipl)
                 pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - mix_org%surf_rsd
                 pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - mix_org%surf_rsd
                 end if
@@ -329,6 +334,20 @@
                 pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - surf0(ipl)
               end do
               deallocate (surf0)
+            end if
+            !! jrc20261207b: biomix moves sbm x avg_emix of the surface organic layer into the mixed layers' slow humus
+            if (sfo_on == 1 .and. allocated(sfo)) then
+              if (sbm * avg_emix > 1.e-9 .and. sfo(jj)%c > 1.e-9) then
+                sfo_bm = Min(1., sbm * avg_emix) * sfo(jj)
+                do l = 1, soil(jj)%nly
+                  if (l == lyr_exit) exit
+                  if (frac_dep(l) > 1.e-9) then
+                    sfo_lbm = frac_dep(l) * sfo_bm
+                    call sfo_to_hs (jj, l, sfo_lbm)
+                  end if
+                end do
+                sfo(jj) = sfo(jj) - sfo_bm
+              end if
             end if
             call mgt_tillfactor(jj,bio_mix_event,avg_emix,dtil)
           endif

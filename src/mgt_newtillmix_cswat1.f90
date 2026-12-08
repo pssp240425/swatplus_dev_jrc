@@ -36,9 +36,11 @@
       use tillage_data_module
       
       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
-      use carbon_module, only : mix_fix
+      use carbon_module, only : mix_fix, sfo_on
+      use sfo_module, only : sfo, sfo_to_hs
       use hydro_opts_module, only : cn_dyn_till
       implicit none
+      type (organic_mass) :: sfo_till, sfo_lmv   !! jrc20261207a
       
       external :: mgt_tillfactor,  fcgd
 
@@ -275,6 +277,20 @@
           deallocate (surf0)
         end if
       
+        !! jrc20261207a: tillage moves emix of the surface organic layer into slow humus of the tilled layers
+        if (sfo_on == 1 .and. .not. bio_mix_event) then
+          if (allocated(sfo)) then
+            sfo_till = emix * sfo(jj)               !! frac_dep sums to 1 over the tilled layers
+            do l = 1, soil(jj)%nly
+              if (frac_dep(l) <= 0.) cycle
+              sfo_lmv = frac_dep(l) * sfo_till
+              call sfo_to_hs (jj, l, sfo_lmv)
+              sfo(jj)%c = Max(0., sfo(jj)%c - sfo_lmv%c); sfo(jj)%m = Max(0., sfo(jj)%m - sfo_lmv%m)
+              sfo(jj)%n = Max(0., sfo(jj)%n - frac_dep(l) * sfo_till%n)
+              sfo(jj)%p = Max(0., sfo(jj)%p - frac_dep(l) * sfo_till%p)
+            end do
+          end if
+        end if
         call mgt_tillfactor(jj,bio_mix_event,emix,dtil)
 
       endif

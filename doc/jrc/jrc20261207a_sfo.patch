@@ -1,0 +1,202 @@
+--- ../carbon_module.f90.07a_pre	2026-12-07 15:10:23
++++ src/carbon_module.f90	2026-12-07 15:10:23
+@@ -59,6 +59,13 @@
+                                       !! J = dom_jmax * x / (dom_k + x), x = dom_frac * decomposed C; 0 = no cap (J = x)
+       real :: dom_k = 0.              !! jrc20261205b: half-saturation (kg C/ha/d); 0 = dom_jmax
+       real :: csat_silt = 0.5         !! jrc20261204b: share of USDA silt counted in the < 20 um fraction
++      integer :: sfo_on = 0           !! jrc20261207a: surface organic layer (DayCent surface som2 analogue), NOT counted as
++                                      !! soil: decomposed surface residue (after surf_resp_frac) goes to an HRU surface pool
++                                      !! (sfo_module) instead of layer-1 litter; it decays (respired, N/P to layer-1 mineral
++                                      !! pools) at sfo_k and moves to layer-1 slow humus (no CO2) at sfo_mix, both x the
++                                      !! surface temp-water factor; tillage moves emix of it into the tilled layers' slow humus
++      real :: sfo_mix = 0.0014        !! jrc20261207a: 1/d (DayCent CMIX 0.5/yr)
++      real :: sfo_k = 0.0003          !! jrc20261207a: 1/d (DayCent DEC5(1) ~0.1/yr)
+       real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
+                                       !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
+       real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)
+--- ../carbon_init_read.f90.07a_pre	2026-12-07 15:10:23
++++ src/carbon_init_read.f90	2026-12-07 15:10:23
+@@ -6,7 +6,7 @@
+ !!    absent file -> default (0)
+       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
+         abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt, till_pools, &
+-        dom_frac, dom_jmax, dom_k
++        dom_frac, dom_jmax, dom_k, sfo_on, sfo_mix, sfo_k
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -107,6 +107,12 @@
+             read (line(9:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) dom_jmax = srf
+           else if (line(1:5) == "dom_k") then
+             read (line(6:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) dom_k = srf
++          else if (line(1:6) == "sfo_on") then
++            read (line(7:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) sfo_on = isorb
++          else if (line(1:7) == "sfo_mix") then
++            read (line(8:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) sfo_mix = srf
++          else if (line(1:5) == "sfo_k") then
++            read (line(6:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) sfo_k = srf
+           else if (line(1:9) == "csat_mult") then
+             read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) csat_mult = srf
+           else if (line(1:9) == "csat_silt") then
+@@ -127,5 +133,7 @@
+       write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
+       write (9001,'(a,3f9.4)') " carbon opts: dom_frac, dom_jmax, dom_k (surface DOM route to slow humus; 0 = off) ", &
+            dom_frac, dom_jmax, dom_k
++      write (9001,'(a,i2,2f9.5)') " carbon opts: sfo_on, sfo_mix, sfo_k (surface organic layer, not soil; 0 = off) ", &
++           sfo_on, sfo_mix, sfo_k
+       return
+       end subroutine carbon_init_read
+--- ../cbn_surfrsd_decomp.f90.07a_pre	2026-12-07 15:10:23
++++ src/cbn_surfrsd_decomp.f90	2026-12-07 15:13:22
+@@ -36,9 +36,11 @@
+       use soil_module
+       use plant_module
+       use plant_data_module
+-      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay, abg_resp_frac, &
++      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay, abg_resp_frac, sfo_on, sfo_mix, sfo_k, &
+         dom_frac, dom_jmax, dom_k
+       use output_landscape_module, only : hnb_d
++      use sfo_module, only : sfo, sfo_resp_c, sfo_alloc, sfo_to_hs
++      use time_module
+       
+       use p_balance_module, only : pbal_add, pb_srsd_in
+       use p_balance_module, only : nbal_add, nb_srsd_in
+@@ -63,9 +65,12 @@
+       real :: sut = 0.      !none          |soil water factor
+       type (organic_mass) :: rsd_to_soil  !       |decomposed surface residue passed to layer 1 after surface respiration
+       real :: rln_s = 0., lmf_s = 0., lsf_s = 0., rlr_s = 0., clg_s = 0.   !! jrc20261130a: direct-to-litter split
++      real :: sfo_d = 0., sfo_x = 0., sfo_f = 0., sfo_n0 = 0., sfo_p0 = 0., sfo_rn = 0., sfo_rp = 0.   !! jrc20261207a
++      type (organic_mass) :: sfo_mv
+       real :: xdom = 0., jdom = 0., kdom = 0., ndom = 0., nres = 0., pdom = 0., nav = 0., jused = 0.   !! jrc20261205b
+       j = ihru
+       jused = 0.
++      if (sfo_on == 1) call sfo_alloc (size(soil1))
+       !zero transformations for summing layers
+       hnb_d(j)%act_nit_n = 0.
+       hnb_d(j)%org_lab_p = 0.
+@@ -174,7 +179,10 @@
+             end if
+             rsd_to_soil%c = rsd_to_soil%c * (1. - surf_resp_frac)
+             rsd_to_soil%m = rsd_to_soil%m * (1. - surf_resp_frac)
+-            if (soil_rsd_decay == 1 .and. allocated(res_part_fracs)) then
++            if (sfo_on == 1) then
++              !! jrc20261207a: decomposition products stay at the surface (surface organic layer, not soil)
++              sfo(j) = sfo(j) + rsd_to_soil
++            else if (soil_rsd_decay == 1 .and. allocated(res_part_fracs)) then
+               !! jrc20261130a: material decomposed at the surface is already broken down -> straight to layer-1
+               !! metabolic/structural litter (CENTURY lignin/N split), not back into the buried-residue pool,
+               !! which would decay and respire it a second time
+@@ -207,5 +215,38 @@
+           
+         end do      ! ipl = 1, pcom(j)%npl
+ 
++        !! jrc20261207a: surface organic layer - decay (respired; N, P to layer-1 mineral pools) and faunal mixing into
++        !! layer-1 slow humus (no CO2), both x the surface temp-water factor of the residue routine
++        if (sfo_on == 1) then
++          if (soil(j)%phys(1)%tmp > 0. .and. sfo(j)%c > 1.e-9) then
++            sut = Max(.05, .1 + .9 * Sqrt(soil(j)%phys(1)%st / soil(j)%phys(1)%fc))
++            xx = soil(j)%phys(1)%tmp
++            cdg = Max(.1, .9 * xx / (xx + Exp(9.93 - .312 * xx)) + .1)
++            sfo_f = Sqrt(Max(0., cdg * sut))
++            sfo_d = Min(1., sfo_k * sfo_f)
++            !! decay respires C (and mass) but keeps N and P (microbial processing narrows C:N, as the DayCent surface
++            !! chain does); N / P above the layer-1 slow-humus N:C / P:C are released to layer-1 nitrate / labile P
++            sfo_resp_c(j) = sfo_resp_c(j) + sfo_d * sfo(j)%c
++            sfo(j)%c = (1. - sfo_d) * sfo(j)%c; sfo(j)%m = (1. - sfo_d) * sfo(j)%m
++            sfo_rn = 0.1; sfo_rp = 0.0125
++            if (soil1(j)%hs(1)%c > 1.e-6) then
++              sfo_rn = soil1(j)%hs(1)%n / soil1(j)%hs(1)%c; sfo_rp = soil1(j)%hs(1)%p / soil1(j)%hs(1)%c
++            end if
++            if (sfo(j)%n > sfo_rn * sfo(j)%c) then
++              soil1(j)%mn(1)%no3 = soil1(j)%mn(1)%no3 + (sfo(j)%n - sfo_rn * sfo(j)%c); sfo(j)%n = sfo_rn * sfo(j)%c
++            end if
++            if (sfo(j)%p > sfo_rp * sfo(j)%c) then
++              soil1(j)%mp(1)%lab = soil1(j)%mp(1)%lab + (sfo(j)%p - sfo_rp * sfo(j)%c); sfo(j)%p = sfo_rp * sfo(j)%c
++            end if
++            sfo_x = Min(1., sfo_mix * sfo_f)
++            sfo_mv = sfo_x * sfo(j)
++            sfo_n0 = sfo_mv%n; sfo_p0 = sfo_mv%p
++            call sfo_to_hs (j, 1, sfo_mv)          !! enters slow humus at its C:N / C:P; sfo_mv%c may shrink (N limit)
++            sfo(j)%c = Max(0., sfo(j)%c - sfo_mv%c); sfo(j)%m = Max(0., sfo(j)%m - sfo_mv%m)
++            sfo(j)%n = Max(0., sfo(j)%n - sfo_n0);   sfo(j)%p = Max(0., sfo(j)%p - sfo_p0)
++          end if
++          if (time%end_yr == 1) write (9124, '(2i6,4f12.3)') time%yrc, j, sfo(j)%c, sfo(j)%n, sfo(j)%p, sfo_resp_c(j)
++        end if
++
+       return
+       end subroutine cbn_surfrsd_decomp
+--- ../mgt_newtillmix_cswat1.f90.07a_pre	2026-12-07 15:10:23
++++ src/mgt_newtillmix_cswat1.f90	2026-12-07 15:12:25
+@@ -36,9 +36,11 @@
+       use tillage_data_module
+       
+       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
+-      use carbon_module, only : mix_fix
++      use carbon_module, only : mix_fix, sfo_on
++      use sfo_module, only : sfo, sfo_to_hs
+       use hydro_opts_module, only : cn_dyn_till
+       implicit none
++      type (organic_mass) :: sfo_till, sfo_lmv   !! jrc20261207a
+       
+       external :: mgt_tillfactor,  fcgd
+ 
+@@ -275,6 +277,20 @@
+           deallocate (surf0)
+         end if
+       
++        !! jrc20261207a: tillage moves emix of the surface organic layer into slow humus of the tilled layers
++        if (sfo_on == 1 .and. .not. bio_mix_event) then
++          if (allocated(sfo)) then
++            sfo_till = emix * sfo(jj)               !! frac_dep sums to 1 over the tilled layers
++            do l = 1, soil(jj)%nly
++              if (frac_dep(l) <= 0.) cycle
++              sfo_lmv = frac_dep(l) * sfo_till
++              call sfo_to_hs (jj, l, sfo_lmv)
++              sfo(jj)%c = Max(0., sfo(jj)%c - sfo_lmv%c); sfo(jj)%m = Max(0., sfo(jj)%m - sfo_lmv%m)
++              sfo(jj)%n = Max(0., sfo(jj)%n - frac_dep(l) * sfo_till%n)
++              sfo(jj)%p = Max(0., sfo(jj)%p - frac_dep(l) * sfo_till%p)
++            end do
++          end if
++        end if
+         call mgt_tillfactor(jj,bio_mix_event,emix,dtil)
+ 
+       endif
+--- /dev/null	2026-12-07 15:14:09
++++ src/sfo_module.f90	2026-12-07 15:13:55
+@@ -0,0 +1,36 @@
++      module sfo_module
++!!    jrc20261207a: surface organic layer state (one pool per HRU), see carbon_module sfo_on.
++!!    Not part of soil1 -> not counted in soil C outputs (seq / total-C operators). Allocated on first use.
++      use organic_mineral_mass_module, only : organic_mass, soil1
++      implicit none
++      type (organic_mass), dimension(:), allocatable :: sfo
++      real, dimension(:), allocatable :: sfo_resp_c    !! kg C/ha respired from sfo, cumulative (diagnostic)
++      contains
++      subroutine sfo_alloc (n)
++        integer, intent (in) :: n
++        if (.not. allocated(sfo)) then
++          allocate (sfo(n)); allocate (sfo_resp_c(n), source = 0.)
++        end if
++      end subroutine sfo_alloc
++      subroutine sfo_to_hs (j, l, mv)
++!!      move organic matter mv from the surface organic layer into layer l slow humus at the layer's slow-humus C:N and
++!!      C:P at most (N / P above them released to layer nitrate / labile P); N- or P-poor material enters as it is
++        integer, intent (in) :: j, l
++        type (organic_mass), intent (inout) :: mv
++        real :: rn, rp, nneed, pneed
++        if (mv%c <= 1.e-12) return
++        rn = 0.1; rp = 0.0125
++        if (soil1(j)%hs(l)%c > 1.e-6) then
++          rn = soil1(j)%hs(l)%n / soil1(j)%hs(l)%c; rp = soil1(j)%hs(l)%p / soil1(j)%hs(l)%c
++        end if
++        nneed = Min(rn * mv%c, mv%n)          !! N-poor material enters with its own N (hs C:N rises a little);
++        soil1(j)%mn(l)%no3 = soil1(j)%mn(l)%no3 + (mv%n - nneed)   !! N above the hs ratio is released
++        pneed = Min(rp * mv%c, mv%p)
++        soil1(j)%mp(l)%lab = soil1(j)%mp(l)%lab + (mv%p - pneed)
++        soil1(j)%hs(l)%c = soil1(j)%hs(l)%c + mv%c
++        soil1(j)%hs(l)%m = soil1(j)%hs(l)%m + mv%m
++        soil1(j)%hs(l)%n = soil1(j)%hs(l)%n + nneed
++        soil1(j)%hs(l)%p = soil1(j)%hs(l)%p + pneed
++        mv%n = nneed; mv%p = pneed            !! return what actually moved (C may be reduced)
++      end subroutine sfo_to_hs
++      end module sfo_module

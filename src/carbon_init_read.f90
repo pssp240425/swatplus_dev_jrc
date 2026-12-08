@@ -6,7 +6,7 @@
 !!    absent file -> default (0)
       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
         abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt, till_pools, &
-        dom_frac, dom_jmax, dom_k
+        dom_frac, dom_jmax, dom_k, sfo_on, sfo_mix, sfo_k, sfo_bmix
       implicit none
       logical :: i_exist
       integer :: iu, eof, iv, ifb
@@ -107,6 +107,14 @@
             read (line(9:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) dom_jmax = srf
           else if (line(1:5) == "dom_k") then
             read (line(6:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) dom_k = srf
+          else if (line(1:6) == "sfo_on") then
+            read (line(7:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) sfo_on = isorb
+          else if (line(1:7) == "sfo_mix") then
+            read (line(8:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) sfo_mix = srf
+          else if (line(1:8) == "sfo_bmix") then
+            read (line(9:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) sfo_bmix = srf
+          else if (line(1:5) == "sfo_k") then
+            read (line(6:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) sfo_k = srf
           else if (line(1:9) == "csat_mult") then
             read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) csat_mult = srf
           else if (line(1:9) == "csat_silt") then
@@ -127,5 +135,7 @@
       write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
       write (9001,'(a,3f9.4)') " carbon opts: dom_frac, dom_jmax, dom_k (surface DOM route to slow humus; 0 = off) ", &
            dom_frac, dom_jmax, dom_k
+      write (9001,'(a,i2,3f9.5)') " carbon opts: sfo_on, sfo_mix, sfo_k, sfo_bmix (surface organic layer, not soil; 0 = off) ", &
+           sfo_on, sfo_mix, sfo_k, sfo_bmix
       return
       end subroutine carbon_init_read
