@@ -9,6 +9,8 @@
       use organic_mineral_mass_module
       use climate_module
       use hydrograph_module
+      use plant_opts_module, only : mat_lai_opt, mat_lai_decay, peren_leaf_tov
+      use peren_herb_module
       
       implicit none 
       
@@ -23,6 +25,7 @@
       real :: exp_co = 0.       !                   |exponent for ppet - leaf turnover equation
       real :: lai_init = 0.     !                   |lai before senescence
       real :: lai_drop = 0.     !                   |lai decline due to senescence
+      real :: frac_drop = 0.    !                   |jrc-peren: fraction of leaf mass dropped today
       
       j = ihru
       idp = pcom(j)%plcur(ipl)%idplt
@@ -49,10 +52,45 @@
           !  leaf_drop%p = max (0., leaf_drop%p)
           !end if
         end if
+        !! after maturity (mat_lai_opt, plant.bsn): leaves keep dying until harvest/kill instead
+        !! of holding the last pre-maturity leaf area, so transpiration tapers off
+        if (mat_lai_opt .and. pcom(j)%plcur(ipl)%phuacc >= 1.) then
+          pcom(j)%plg(ipl)%lai = pcom(j)%plg(ipl)%lai * (1. - mat_lai_decay)
+          if (pcom(j)%plg(ipl)%lai < 0.001) pcom(j)%plg(ipl)%lai = 0.
+        end if
       end if
       
       !! lai decline for temperature based perennials
-      if (pldb(idp)%typ == "perennial" .and. pldb(idp)%trig == "temp_gro") then
+      !! jrc-peren: herbaceous temp_gro perennials - continuous leaf turnover during growth
+      !! (lifespan peren_leaf_tov or plants.plt leaf_tov_mn months) plus the late-season 15-day
+      !! senescence, where the leaf mass dropped follows the lai decline (lai_drop was unused)
+      if (peren_crop(idp) .and. pldb(idp)%trig == "temp_gro") then
+        if (peren_leaf_tov > 0.) then
+          frac_drop = 1. / (30. * peren_leaf_tov)
+        else
+          frac_drop = 1. / (30. * max (0.5, pldb(idp)%leaf_tov_min))
+        end if
+        if (pcom(j)%plcur(ipl)%phuacc > pldb(idp)%dlai .and. pcom(j)%plg(ipl)%d_senes < 15.) then
+          lai_init = pcom(j)%plg(ipl)%lai
+          pcom(j)%plg(ipl)%d_senes = pcom(j)%plg(ipl)%d_senes + 1.
+          rto = 1. - (pcom(j)%plg(ipl)%d_senes / 15.)
+          pcom(j)%plg(ipl)%lai = (pcom(j)%plg(ipl)%olai - pldb(idp)%alai_min) * rto + pldb(idp)%alai_min
+          pcom(j)%plg(ipl)%lai = max (pcom(j)%plg(ipl)%lai, pldb(idp)%alai_min)
+          if (lai_init > 0.05) then
+            lai_drop = (lai_init - pcom(j)%plg(ipl)%lai) / lai_init
+          else
+            lai_drop = 0.
+          end if
+          lai_drop = max (0., amin1 (1., lai_drop))
+          frac_drop = max (frac_drop, lai_drop)
+        else
+          pcom(j)%plg(ipl)%lai = pcom(j)%plg(ipl)%lai * (1. - frac_drop)
+        end if
+        leaf_drop%m = frac_drop * pl_mass(j)%leaf(ipl)%m
+        leaf_drop%c = frac_drop * pl_mass(j)%leaf(ipl)%c
+        leaf_drop%n = max (0., 0.68 * leaf_drop%m * pcom(j)%plm(ipl)%n_fr)
+        leaf_drop%p = max (0., 0.68 * leaf_drop%m * pcom(j)%plm(ipl)%p_fr)
+      else if (pldb(idp)%typ == "perennial" .and. pldb(idp)%trig == "temp_gro") then
         if (pcom(j)%plcur(ipl)%phuacc > pldb(idp)%dlai .and. pcom(j)%plg(ipl)%d_senes < 15.) then
           iob = hru(j)%obj_no
           iwst = ob(iob)%wst

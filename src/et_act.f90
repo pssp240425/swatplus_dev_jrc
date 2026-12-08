@@ -45,6 +45,7 @@
       use water_body_module
       use reservoir_data_module
       
+      use hydro_opts_module, only : esd_hru
       implicit none
 
       integer :: j = 0           !none          |HRU number
@@ -84,6 +85,7 @@
       pet = pet_day
 !!    added statements for test of real statement above
       esd = 500.  !soil(j)%zmx
+      if (allocated(esd_hru)) esd = esd_hru(j)     !! jrc20261202b: evaporation depth by topsoil texture
       etco = 0.80
       effnup = 0.05
       ires= hru(j)%dbs%surf_stor !Jaehak 2022

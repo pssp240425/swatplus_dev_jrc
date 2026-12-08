@@ -34,7 +34,10 @@
       use channel_velocity_module
       use output_ls_pesticide_module
       
+      use p_balance_module, only : pbal_add_prof, pp_bmp_part, pp_bmp_sol
       implicit none
+      real :: bmp_p0 = 0.   !kg P/ha |particulate P before BMP
+      real :: bmp_s0 = 0.   !kg P/ha |soluble P before BMP
 
 
       real :: chflow_m3 = 0.         !m^3/s         |Runoff in CMS
@@ -178,10 +181,14 @@
         !! Subtract reductions from sediment, nutrients, bacteria, and pesticides NOT SURFACE RUNOFF to protect water balance
         sedtrap = sedyld(j) * (1. - sed_frac)
         sedyld(j) = sedyld(j) * sed_frac 
+      bmp_p0 = sedminpa(j) + sedminps(j) + sedorgp(j)
+      bmp_s0 = surqsolp(j)
         sedminpa(j) = sedminpa(j) * sed_frac
         sedminps(j) = sedminps(j) * sed_frac
         sedorgp(j) = sedorgp(j) * sed_frac
         surqsolp(j) = surqsolp(j) * surq_frac
+      call pbal_add_prof (j, pp_bmp_part, bmp_p0 - (sedminpa(j) + sedminps(j) + sedorgp(j)))
+      call pbal_add_prof (j, pp_bmp_sol, bmp_s0 - surqsolp(j))
         sedorgn(j) = sedorgn(j) * sed_frac
         surqno3(j) = surqno3(j) * surq_frac
 

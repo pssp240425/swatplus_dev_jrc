@@ -1,0 +1,120 @@
+--- carbon_module.f90.05a	2026-12-05 12:47:07
++++ swatplus-main/src/carbon_module.f90	2026-12-05 12:47:25
+@@ -51,6 +51,13 @@
+                                       !! new hs/hp formation x (1 - (hs + hp)/C_sat), the rest respired
+       integer :: till_pools = 0       !! jrc20261205a: 0 = tillage factor on all pools; 1 = slow + passive humus only
+                                       !! (aggregate breakdown, Kemanian 2011); litter and microbes get cs without till_eff
++      real :: dom_frac = 0.           !! jrc20261205b: two-pathway surface residue (Cotrufo et al. 2015). Share of decomposed
++                                      !! surface-residue C taken by the dissolved / microbial route straight to layer-1 slow
++                                      !! humus (mineral-associated); 0 = off. N and P at the layer-1 slow-humus ratios
++                                      !! (N from the residue first, then layer-1 nitrate; P from the residue only)
++      real :: dom_jmax = 0.           !! jrc20261205b: saturating cap on that route (kg C/ha/d, all residue pools together):
++                                      !! J = dom_jmax * x / (dom_k + x), x = dom_frac * decomposed C; 0 = no cap (J = x)
++      real :: dom_k = 0.              !! jrc20261205b: half-saturation (kg C/ha/d); 0 = dom_jmax
+       real :: csat_silt = 0.5         !! jrc20261204b: share of USDA silt counted in the < 20 um fraction
+       real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
+                                       !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
+--- carbon_init_read.f90.05a	2026-12-05 12:47:07
++++ swatplus-main/src/carbon_init_read.f90	2026-12-05 12:47:25
+@@ -5,7 +5,8 @@
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
+-        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt, till_pools
++        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt, till_pools, &
++        dom_frac, dom_jmax, dom_k
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -100,6 +101,12 @@
+             read (line(8:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) mix_fix = isorb
+           else if (line(1:10) == "till_pools") then
+             read (line(11:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) till_pools = isorb
++          else if (line(1:8) == "dom_frac") then
++            read (line(9:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) dom_frac = srf
++          else if (line(1:8) == "dom_jmax") then
++            read (line(9:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) dom_jmax = srf
++          else if (line(1:5) == "dom_k") then
++            read (line(6:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) dom_k = srf
+           else if (line(1:9) == "csat_mult") then
+             read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) csat_mult = srf
+           else if (line(1:9) == "csat_silt") then
+@@ -118,5 +125,7 @@
+       write (9001,'(a,2f7.3)') " carbon opts: csat_mult, csat_silt (saturating humification; 0 = off) ", csat_mult, csat_silt
+       write (9001,'(a,i2)') " carbon opts: till_pools (1 = tillage factor on slow + passive humus only) ", till_pools
+       write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
++      write (9001,'(a,3f9.4)') " carbon opts: dom_frac, dom_jmax, dom_k (surface DOM route to slow humus; 0 = off) ", &
++           dom_frac, dom_jmax, dom_k
+       return
+       end subroutine carbon_init_read
+--- cbn_surfrsd_decomp.f90.05a	2026-12-05 12:47:07
++++ swatplus-main/src/cbn_surfrsd_decomp.f90	2026-12-05 12:47:25
+@@ -36,7 +36,8 @@
+       use soil_module
+       use plant_module
+       use plant_data_module
+-      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay, abg_resp_frac
++      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay, abg_resp_frac, &
++        dom_frac, dom_jmax, dom_k
+       use output_landscape_module, only : hnb_d
+       
+       use p_balance_module, only : pbal_add, pb_srsd_in
+@@ -62,7 +63,9 @@
+       real :: sut = 0.      !none          |soil water factor
+       type (organic_mass) :: rsd_to_soil  !       |decomposed surface residue passed to layer 1 after surface respiration
+       real :: rln_s = 0., lmf_s = 0., lsf_s = 0., rlr_s = 0., clg_s = 0.   !! jrc20261130a: direct-to-litter split
++      real :: xdom = 0., jdom = 0., kdom = 0., ndom = 0., nres = 0., pdom = 0., nav = 0., jused = 0.   !! jrc20261205b
+       j = ihru
++      jused = 0.
+       !zero transformations for summing layers
+       hnb_d(j)%act_nit_n = 0.
+       hnb_d(j)%org_lab_p = 0.
+@@ -131,8 +134,46 @@
+             !! jrc20261128a: surface (fungal) respiration - a fraction of the decomposed C (and the matching mass)
+             !! is respired at the surface; N and P pass to layer 1 unchanged (no surface mineralization).
+             rsd_to_soil = decomp
+-            rsd_to_soil%c = decomp%c * (1. - surf_resp_frac)
+-            rsd_to_soil%m = decomp%m * (1. - surf_resp_frac)
++            !! jrc20261205b: dissolved / microbial route (Cotrufo et al. 2015) - part of the decomposed C goes straight to
++            !! layer-1 slow humus, saturating at dom_jmax per day; the rest (particulate route) continues as before
++            if (dom_frac > 0. .and. decomp%c > 1.e-9) then
++              xdom = dom_frac * decomp%c
++              if (dom_jmax > 0.) then
++                kdom = dom_k
++                if (kdom <= 0.) kdom = dom_jmax
++                jdom = dom_jmax * xdom / (kdom + xdom)
++                jdom = Min(jdom, Max(0., dom_jmax - jused))
++              else
++                jdom = xdom
++              end if
++              if (soil1(j)%hs(1)%c > 1.e-6) then
++                ndom = jdom * soil1(j)%hs(1)%n / soil1(j)%hs(1)%c
++                pdom = jdom * soil1(j)%hs(1)%p / soil1(j)%hs(1)%c
++              else
++                ndom = jdom / 10.
++                pdom = jdom / 80.
++              end if
++              nav = decomp%n + Max(0., soil1(j)%mn(1)%no3)
++              if (ndom > nav .and. ndom > 0.) then
++                jdom = jdom * nav / ndom
++                pdom = pdom * nav / ndom
++                ndom = nav
++              end if
++              pdom = Min(pdom, decomp%p)
++              nres = Min(ndom, decomp%n)
++              soil1(j)%mn(1)%no3 = Max(0., soil1(j)%mn(1)%no3 - (ndom - nres))
++              soil1(j)%hs(1)%c = soil1(j)%hs(1)%c + jdom
++              soil1(j)%hs(1)%n = soil1(j)%hs(1)%n + ndom
++              soil1(j)%hs(1)%p = soil1(j)%hs(1)%p + pdom
++              soil1(j)%hs(1)%m = soil1(j)%hs(1)%m + jdom * decomp%m / decomp%c
++              rsd_to_soil%m = Max(0., decomp%m - jdom * decomp%m / decomp%c)
++              rsd_to_soil%c = Max(0., decomp%c - jdom)
++              rsd_to_soil%n = decomp%n - nres
++              rsd_to_soil%p = decomp%p - pdom
++              jused = jused + jdom
++            end if
++            rsd_to_soil%c = rsd_to_soil%c * (1. - surf_resp_frac)
++            rsd_to_soil%m = rsd_to_soil%m * (1. - surf_resp_frac)
+             if (soil_rsd_decay == 1 .and. allocated(res_part_fracs)) then
+               !! jrc20261130a: material decomposed at the surface is already broken down -> straight to layer-1
+               !! metabolic/structural litter (CENTURY lignin/N split), not back into the buried-residue pool,

@@ -51,6 +51,14 @@
       character (len=80) :: titldum = "" !       |title of file
       character (len=16) :: units = ""  !        |name
       logical :: first_layer_flag !              |True if first non 10 mm layer.
+      integer :: prev_csld = 0    !mm            |deepest custom depth > 10 mm and < profile depth
+      integer :: prev2_csld = 10  !mm            |custom depth above prev_csld (top of the layer that would absorb the remainder)
+      integer :: skip_d = 0       !mm            |custom depth removed by the bottom-layer merge (0 = none)
+      integer :: lyr_merge = -1   !none          |merge a clipped bottom remainder thinner than 1/lyr_merge of the layer above
+                                  !              |(env LYR_MERGE, default 3, 0 = off); never at or above lyr_keep
+      integer, parameter :: lyr_keep = 300 !mm   |carbon accounting depth: layers to 300 mm and the 300 mm boundary are never merged
+      integer :: envlen = 0, envstat = 0
+      character (len=32) :: envval = ""
       type (soil_database), dimension(:), allocatable :: sol_mm_db
       
       !!Section 1
@@ -170,7 +178,17 @@
           if (eof < 0) exit
           read (107,*,iostat=eof) units
           if (eof < 0) exit
+          if (lyr_merge < 0) then
+            lyr_merge = 3
+            call get_environment_variable("LYR_MERGE", envval, envlen, envstat)
+            if (envstat == 0 .and. envlen > 0) read (envval, *, iostat=envstat) lyr_merge
+            if (envstat /= 0 .or. lyr_merge < 0) lyr_merge = 3
+            if (lyr_merge /= 3) write (*,*) "soils_init: LYR_MERGE override =", lyr_merge
+          end if
           mlyr = 0
+          prev_csld = 0
+          prev2_csld = 10
+          skip_d = 0
           do 
             read (107,*,iostat=eof) csld
             if (eof < 0) exit
@@ -183,12 +201,22 @@
                   csld = tot_soil_depth
                   exit
                 endif
+                if (prev_csld > 10) prev2_csld = prev_csld
+                prev_csld = csld
               else 
                 cycle
               endif
             case (.false.)
               csld = tot_soil_depth
               mlyr = mlyr + 1
+              !! the reference depth below the profile bottom is clipped to it; if the remainder below the
+              !! previous reference depth is thinner than 1/lyr_merge of the layer above, merge it into that
+              !! layer -- only below the carbon accounting depth (the skipped depth must be deeper than lyr_keep)
+              if (lyr_merge > 0 .and. prev_csld > lyr_keep .and.                                          &
+                  (tot_soil_depth - prev_csld) * lyr_merge < prev_csld - prev2_csld) then
+                skip_d = prev_csld
+                mlyr = mlyr - 1
+              end if
               exit
             end select
           end do 
@@ -210,7 +238,7 @@
           do i = 1, mlyr
             do
               read (107,*,iostat=eof) csld
-              if (csld > 10) then
+              if (csld > 10 .and. csld /= skip_d) then
                 exit
               endif
             enddo

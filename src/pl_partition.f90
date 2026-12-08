@@ -7,6 +7,7 @@
       use carbon_module
       use organic_mineral_mass_module
       
+      use plant_opts_module, only : hi_abgr, nhi_max
       implicit none 
       
       integer, intent (in) :: j     !none               |HRU number
@@ -74,7 +75,13 @@
         end if
         !! next maintain harvest index on yield (seed/fruit) component
         mass_act = pl_mass(j)%seed(ipl)%m
-        mass_opt = seed_mass_frac * pl_mass(j)%tot(ipl)%m
+        !! hi_abgr (plant.bsn): harvest index applies to above-ground biomass, as defined in
+        !! plants.plt; default keeps the original total-biomass basis (roots included)
+        if (hi_abgr) then
+          mass_opt = seed_mass_frac * (pl_mass(j)%tot(ipl)%m - pl_mass(j)%root(ipl)%m)
+        else
+          mass_opt = seed_mass_frac * pl_mass(j)%tot(ipl)%m
+        end if
         if (mass_act < mass_opt) then
           mass_add = mass_opt - mass_act
           mass_add = Min (mass_add, mass_left)
@@ -144,6 +151,8 @@
       else
         !! annual or grass (stem is stalk) - partition seed (grain)
         pl_mass(j)%seed(ipl)%n = pldb(idp)%cnyld * pl_mass(j)%seed(ipl)%m
+        !! nhi_max (plant.bsn): grain N may not exceed nhi_max x plant N
+        if (nhi_max > 0.) pl_mass(j)%seed(ipl)%n = min(pl_mass(j)%seed(ipl)%n, nhi_max * pl_mass(j)%tot(ipl)%n)
         !! assume same concentration in rest of plant
         n_left = pl_mass(j)%tot(ipl)%n - pl_mass(j)%seed(ipl)%n
         if (n_left < 0.) then

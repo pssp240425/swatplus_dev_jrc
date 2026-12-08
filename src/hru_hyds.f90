@@ -17,6 +17,7 @@
       use output_ls_pesticide_module
       use climate_module
       
+      use p_balance_module, only : lat_solp_kgha
       implicit none
       
       external :: flow_hyd_ru_hru
@@ -122,6 +123,7 @@
       ob(icmd)%hd(4)%flo = latq(j) * cnv_m3                 !! lateral flow
       ob(icmd)%hdsep%flo_latq = latq(j) * cnv_m3            !!rtb gwflow - hydrograph separation
       ob(icmd)%hd(4)%no3 = latno3(j) * cnv_kg
+      if (allocated(lat_solp_kgha)) ob(icmd)%hd(4)%solp = lat_solp_kgha(j) * cnv_kg   !! dissolved P in lateral flow
       !set constituents
       do ipest = 1, cs_db%num_pests
         obcs(icmd)%hd(4)%pest(ipest) = hpestb_d(j)%pest(ipest)%latq * cnv_kg

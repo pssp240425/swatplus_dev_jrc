@@ -39,6 +39,7 @@
       use septic_data_module
       use hydrograph_module
       use basin_module
+      use tile_opts_module, only : tile_layered
       
       implicit none
       
@@ -57,9 +58,15 @@
       real :: sw_del = 0.    !           |
       real :: wt_del = 0.    !           |
       real :: sumqtile = 0.  !           | 
+      real :: ztop = 0.      !mm         |top of soil layer (tile_layered)
+      real :: zfr = 0.       !none       |fraction of layer above the tile (tile_layered)
+      real :: xs = 0.        !mm H2O     |drainable water above the tile (tile_layered)
+      real :: rto = 0.       !none       |fraction of that water drained today (tile_layered)
+      logical :: lay_tile = .false.  !   |tile flow already removed from layers (tile_layered)
     
       j = ihru
       ires =  hru(j)%dbs%surf_stor !Jaehak 2022
+      lay_tile = .false.
 
       !rtb gwflow: add groundwater transferred to soil profile
       if(bsn_cc%gwflow.eq.1) then
@@ -179,7 +186,41 @@
         
         if (hru(j)%tiledrain > 0) then
         if (hru(j)%lumv%sdr_dep > 0.) then
-          if (wt_shall <= d) then
+          if (tile_layered == 1 .and. bsn_cc%tdrn /= 1) then
+            !! century_p option: drain the water above field capacity in the layers above
+            !! the tile depth (tile.bsn tile_layered = 1)
+            lay_tile = .true.
+            xs = 0.
+            ztop = 0.
+            do j1 = 1, soil(j)%nly
+              if (ztop >= hru(j)%lumv%sdr_dep) exit
+              zfr = 1.
+              if (soil(j)%phys(j1)%d > hru(j)%lumv%sdr_dep)                                   &
+                zfr = (hru(j)%lumv%sdr_dep - ztop) / (soil(j)%phys(j1)%d - ztop)
+              xs = xs + zfr * Max(0., soil(j)%phys(j1)%st - soil(j)%phys(j1)%fc)
+              ztop = soil(j)%phys(j1)%d
+            end do
+            qtile = 0.
+            if (xs > 1.e-6) then
+              if (hru(j)%sdr%time < 1.) then
+                qtile = xs
+              else
+                qtile = xs * (1. - Exp(-24. / hru(j)%sdr%time))
+              end if
+              qtile = Min(qtile, hru(j)%sdr%drain_co)
+              rto = qtile / xs
+              ztop = 0.
+              do j1 = 1, soil(j)%nly
+                if (ztop >= hru(j)%lumv%sdr_dep) exit
+                zfr = 1.
+                if (soil(j)%phys(j1)%d > hru(j)%lumv%sdr_dep)                                 &
+                  zfr = (hru(j)%lumv%sdr_dep - ztop) / (soil(j)%phys(j1)%d - ztop)
+                soil(j)%phys(j1)%st = soil(j)%phys(j1)%st - rto * zfr *                      &
+                                      Max(0., soil(j)%phys(j1)%st - soil(j)%phys(j1)%fc)
+                ztop = soil(j)%phys(j1)%d
+              end do
+            end if
+          else if (wt_shall <= d) then
             qtile = 0.
           else
             !! Start Daniel"s tile equations modifications  01/2006
@@ -196,7 +237,7 @@
       end if
       !! End Daniel"s tile equations modifications  01/2006
 
-      if (qtile > 0.) then
+      if (qtile > 0. .and. .not. lay_tile) then
         !! update soil profile water after tile drainage
         sumqtile = qtile
         do j1 = 1, soil(j)%nly

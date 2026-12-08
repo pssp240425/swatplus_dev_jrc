@@ -18,6 +18,12 @@
       use hru_module, only : ihru, fertn, fertp, fertnh3, fertno3, fertorgn, fertorgp, fertp,  &
         fertsolp
       
+      use p_balance_module, only : pbal_add, pb_fert_min, pb_fert_org
+      use plant_module, only : pcom
+      use n_opts_module, only : fert_layer_fracs, cur_inject_dep
+      use carbon_module, only : org_to_hs, man_c_applied
+      use p_balance_module, only : nbal_add, nb_fert_min, nb_fert_org
+      use n_opts_module, only : nh4_tag_add, k2_manure_mult
       implicit none 
       
       real:: rtof                         !none          |weighting factor used to partition the 
@@ -34,6 +40,10 @@
       
       !!added by zhang
       !!======================
+      real :: hs_fr = 0.5         !frac          |manure organic matter sent directly to slow humus
+      real :: lit_fr = 0.5        !frac          |manure organic matter sent to litter
+      real :: org_n = 0.          !kg N/ha       |organic N in manure applied to the layer
+      real :: org_p = 0.          !kg P/ha       |organic P in manure applied to the layer
       real :: org_c = 0.                       !organic carbon applied (kg C/ha)
       real :: meta_fr = 0.  !fraction of carbon in fertilizer that is allocated to metabolic litter C pool
       real :: meta_c = 0.                  !organic carbon allocated to metabolic litter C pool
@@ -45,6 +55,8 @@
       real :: liq_manure_kg = 0.   !kilograms of the liquid portion of the manure 
       real :: liq_manure_mm = 0.   !mm/ha of of the liquid portion of the manure
       real :: frac_solids          !fraction of solids in manure which by definition is solids/(solids + liquids)
+      real, dimension(100) :: fr_lys = 0. !fraction  |fraction of manure applied to each layer
+      integer :: nl_fert = 2              !none      |deepest layer receiving manure
       real :: fr_mass              !fraction of dry weight applied.
       
       j = ihru
@@ -68,13 +80,13 @@
       liq_manure_kg = frt_kg/(frac_solids) - frt_kg
       liq_manure_mm = liq_manure_kg * .0001 !this results in mm/ha units
 
-      do l = 1, 2
-        fr_ly = 0.
-        if (l == 1) then
-          fr_ly = surf_frac
-        else
-          fr_ly = 1. - surf_frac
-        endif
+      !! layer split (fert_layer_fracs): layer 2 by default; spread to inject_dep / fert_inc_dep
+      !! when fert_inc_dep > 0 (nitrogen.bsn). cur_inject_dep is set by the caller.
+      call fert_layer_fracs (j, surf_frac, cur_inject_dep, fr_lys, nl_fert)
+      cur_inject_dep = 0.
+      do l = 1, nl_fert
+        fr_ly = fr_lys(l)
+        if (fr_ly <= 0.) cycle
         
         fr_mass = fr_ly * frt_kg ! mass of applied manure in kg/ha to the soil layer
 
@@ -89,86 +101,74 @@
                         manure_om(ifrt)%forgn
           soil1(j)%hact(l)%n = soil1(j)%hact(l)%n + (1. - rtof) * fr_mass * &
                         manure_om(ifrt)%forgn
-          soil1(j)%tot(l)%p = soil1(j)%tot(l)%p + rtof * fr_mass *   &
+          !! static model: rtof share of manure organic P to fresh soil residue (as in
+          !! pl_fert) instead of the diagnostic tot pool, where no process ever used it
+          if (pcom(j)%npl > 0) then
+            soil1(j)%pl(1)%rsd(l)%abg%p = soil1(j)%pl(1)%rsd(l)%abg%p + rtof * fr_mass *   &
                         manure_om(ifrt)%forgp
+          else
+            soil1(j)%hsta(l)%p = soil1(j)%hsta(l)%p + rtof * fr_mass * manure_om(ifrt)%forgp
+          end if
           soil1(j)%hsta(l)%p = soil1(j)%hsta(l)%p + (1. - rtof) * fr_mass *  &
                         manure_om(ifrt)%forgp
         end if
         
+        !! CENTURY (cswat = 2): manure organic matter is added ONCE, with C, N and P in the
+        !! manure's own proportions: (1 - rtof) to slow humus (hs), rtof to litter split
+        !! metabolic / structural by meta_fr (structural carries 17.5 % lignin). Previously C and
+        !! N went to the man pool (never decomposed) AND to the litter pools, hs received N and P
+        !! without C, and metabolic N used org_c x rtof x forgn x meta_fr (dimensionally wrong).
         if (bsn_cc%cswat == 2) then
-          ! soil1(j)%man(l)%c = soil1(j)%man(l)%c + fr_ly * frt_kg *          &
-          !       manure_om(ifrt)%forgn * 10.
-          soil1(j)%man(l)%c = soil1(j)%man(l)%c + fr_mass * manure_om(ifrt)%fcbn
+          org_c = fr_mass * manure_om(ifrt)%fcbn
+          man_c_applied = man_c_applied + org_c   !! jrc20261129d: reported by the caller (manu / graz)
+          org_n = fr_mass * manure_om(ifrt)%forgn
+          org_p = fr_mass * manure_om(ifrt)%forgp
+          !! org_to_hs (carbon_init.bsn): direct-to-humus share; default 1 - rtof
+          hs_fr = 1. - rtof
+          if (org_to_hs >= 0.) hs_fr = org_to_hs
+          lit_fr = 1. - hs_fr
 
-          soil1(j)%man(l)%n = soil1(j)%man(l)%n + fr_mass * manure_om(ifrt)%forgn
-          soil1(j)%man(l)%p = soil1(j)%man(l)%p + fr_mass * manure_om(ifrt)%forgp
-        end if
+          !! humus share
+          soil1(j)%hs(l)%c = soil1(j)%hs(l)%c + hs_fr * org_c
+          soil1(j)%hs(l)%m = soil1(j)%hs(l)%m + hs_fr * org_c / 0.58
+          soil1(j)%hs(l)%n = soil1(j)%hs(l)%n + hs_fr * org_n
+          soil1(j)%hs(l)%p = soil1(j)%hs(l)%p + hs_fr * org_p
 
-        !!By Zhang for C/N cycling 
-        !!===========================
-        if (bsn_cc%cswat == 2) then
-          soil1(j)%tot(l)%p = soil1(j)%tot(l)%p + rtof * fr_mass * manure_om(ifrt)%forgp
-          soil1(j)%hs(l)%p = soil1(j)%hs(l)%p + (1. - rtof) * fr_mass * manure_om(ifrt)%forgp
-          
-          !!allocate organic fertilizer to Slow N pool;
-          soil1(j)%hs(l)%n = soil1(j)%hs(l)%n + (1. - rtof) * fr_mass * manure_om(ifrt)%forgn
-        
-          org_c = fr_mass * manure_om(ifrt)%fcbn 
-                    
-          ! c_n_fac = .175 * orgc_fr / (manure_om(ifrt)%fminn + manure_om(ifrt)%forgn + 1.e-5)
-          c_n_fac = .175 * org_c / (fr_mass * (manure_om(ifrt)%fminn + manure_om(ifrt)%forgn)  + 1.e-5)
-          
+          !! litter share: metabolic fraction from the manure C:N (original CENTURY form)
+          c_n_fac = .175 * org_c / (fr_mass * (manure_om(ifrt)%fminn + manure_om(ifrt)%forgn) + 1.e-5)
           meta_fr = .85 - .018 * c_n_fac
-          if (meta_fr < 0.01) then
-            meta_fr = 0.01
-          else
-            if (meta_fr > .7) then
-              meta_fr = .7
-            end if
-          end if
-          
-          meta_c = org_c * meta_fr
+          meta_fr = max(0.01, min(0.7, meta_fr))
+
+          meta_c = lit_fr * meta_fr * org_c
           soil1(j)%meta(l)%c = soil1(j)%meta(l)%c + meta_c
-          
-          ! meta_m = org_c * meta_fr
           meta_m = meta_c / 0.58
           soil1(j)%meta(l)%m = soil1(j)%meta(l)%m + meta_m
-          
-          meta_n = org_c * rtof * manure_om(ifrt)%forgn * meta_fr
-          
+          meta_n = lit_fr * meta_fr * org_n
           soil1(j)%meta(l)%n = soil1(j)%meta(l)%n + meta_n
-          
-          !! remaining organic N is llocated to structural litter N pool
-          soil1(j)%str(l)%n = soil1(j)%str(l)%n + fr_mass * manure_om(ifrt)%forgn - meta_n
-            
-          str_c = org_c - meta_c
+          soil1(j)%meta(l)%p = soil1(j)%meta(l)%p + lit_fr * meta_fr * org_p
+
+          str_c = lit_fr * (1. - meta_fr) * org_c
           soil1(j)%str(l)%c = soil1(j)%str(l)%c + str_c
-          
-          !assuming lignin C fraction of organic carbon to be 0.175; updating lignin amount in structural litter pool
-          soil1(j)%lig(l)%c = soil1(j)%lig(l)%c + str_c * .175
-          !non-lignin part of the structural litter C is also updated (was mistakenly
-          !added to lig%n); str%c = nonlig%c + lig%c reconstitutes in cbn_zhang2, so
-          !without this ~82.5% of the manure structural carbon is lost.
-          soil1(j)%nonlig(l)%c = soil1(j)%nonlig(l)%c + str_c * (1.-.175)
-          
-          
-          ! str_m = fr_ly - meta_m  ! I think this is wrong.  
           str_m = str_c / .58
           soil1(j)%str(l)%m = soil1(j)%str(l)%m + str_m
-          !assuming lignin fraction of the organic fertilizer allocated into structure litter SOM pool to be 0.175;
-          !update lignin weight in structural litter.
+          soil1(j)%str(l)%n = soil1(j)%str(l)%n + lit_fr * (1. - meta_fr) * org_n
+          soil1(j)%str(l)%p = soil1(j)%str(l)%p + lit_fr * (1. - meta_fr) * org_p
+          !! lignin (17.5 % of structural C); str%c = nonlig%c + lig%c is reconstituted in cbn_zhang2
+          soil1(j)%lig(l)%c = soil1(j)%lig(l)%c + str_c * .175
           soil1(j)%lig(l)%m = soil1(j)%lig(l)%m + str_m * .175
-          !soil1(j)%rsd(l)%n = soil1(j)%meta(l)%n + soil1(j)%str(l)%n
-              
+          soil1(j)%nonlig(l)%c = soil1(j)%nonlig(l)%c + str_c * (1. - .175)
         end if
-        !!By Zhang for C/N cycling 
-        !!=========================== 
 
         soil1(j)%mn(l)%nh4 = soil1(j)%mn(l)%nh4 + fr_mass *          &
             manure_om(ifrt)%fnh3n * manure_om(ifrt)%fminn
 
         soil1(j)%mp(l)%lab = soil1(j)%mp(l)%lab + fr_mass *          & 
             manure_om(ifrt)%fminp
+        call pbal_add (j, l, pb_fert_min, fr_mass * manure_om(ifrt)%fminp)
+        call pbal_add (j, l, pb_fert_org, fr_mass * manure_om(ifrt)%forgp)
+        call nbal_add (j, l, nb_fert_min, fr_mass * manure_om(ifrt)%fminn)
+        call nh4_tag_add (j, l, fr_mass * manure_om(ifrt)%fminn * manure_om(ifrt)%fnh3n, k2_manure_mult)
+        call nbal_add (j, l, nb_fert_org, fr_mass * manure_om(ifrt)%forgn)
 
       end do 
 

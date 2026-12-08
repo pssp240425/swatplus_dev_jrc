@@ -1,0 +1,60 @@
+--- ../../soils_init.orig.f90	2026-09-29 09:27:23
++++ soils_init.f90	2026-11-22 22:31:20
+@@ -51,6 +51,11 @@
+       character (len=80) :: titldum = "" !       |title of file
+       character (len=16) :: units = ""  !        |name
+       logical :: first_layer_flag !              |True if first non 10 mm layer.
++      integer :: prev_csld = 0    !mm            |deepest custom depth > 10 mm and < profile depth
++      integer :: skip_d = 0       !mm            |custom depth removed by the bottom-layer merge (0 = none)
++      integer :: lyr_merge = -1   !mm            |merge a clipped bottom remainder thinner than this (env LYR_MERGE_MM, default 100, 0 = off)
++      integer :: envlen = 0, envstat = 0
++      character (len=32) :: envval = ""
+       type (soil_database), dimension(:), allocatable :: sol_mm_db
+       
+       !!Section 1
+@@ -170,7 +175,16 @@
+           if (eof < 0) exit
+           read (107,*,iostat=eof) units
+           if (eof < 0) exit
++          if (lyr_merge < 0) then
++            lyr_merge = 100
++            call get_environment_variable("LYR_MERGE_MM", envval, envlen, envstat)
++            if (envstat == 0 .and. envlen > 0) read (envval, *, iostat=envstat) lyr_merge
++            if (envstat /= 0 .or. lyr_merge < 0) lyr_merge = 100
++            if (lyr_merge /= 100) write (*,*) "soils_init: LYR_MERGE_MM override =", lyr_merge
++          end if
+           mlyr = 0
++          prev_csld = 0
++          skip_d = 0
+           do 
+             read (107,*,iostat=eof) csld
+             if (eof < 0) exit
+@@ -183,12 +197,19 @@
+                   csld = tot_soil_depth
+                   exit
+                 endif
++                prev_csld = csld
+               else 
+                 cycle
+               endif
+             case (.false.)
+               csld = tot_soil_depth
+               mlyr = mlyr + 1
++              !! the reference depth below the profile bottom is clipped to it; if the remainder
++              !! below the previous reference depth is thinner than lyr_merge, merge it into that layer
++              if (prev_csld > 10 .and. tot_soil_depth - prev_csld < lyr_merge) then
++                skip_d = prev_csld
++                mlyr = mlyr - 1
++              end if
+               exit
+             end select
+           end do 
+@@ -210,7 +231,7 @@
+           do i = 1, mlyr
+             do
+               read (107,*,iostat=eof) csld
+-              if (csld > 10) then
++              if (csld > 10 .and. csld /= skip_d) then
+                 exit
+               endif
+             enddo

@@ -97,6 +97,10 @@
         real :: rsd_pctcov = 0.          !                  |residue factor for percent cover equation
         real :: rsd_covfac = 0.          !                  |residue factor for surface cover (C factor) equation
         type (input_lignin_partition_fracs) :: input_lignin_fracs
+        real :: rt_tov = -1.             !1/yr              |jrc-peren: live-root turnover of herbaceous perennials (plants.plt
+                                         !                  |column rt_tov, before description). > 0 = on with this rate and
+                                         !                  |bm_dieoff dormancy dieback; 0 = off for this crop; < 0 or column
+                                         !                  |absent = plant.bsn peren_herb settings
       end type plant_db
       type (plant_db), dimension(:),allocatable, target, save :: pldb
       type (plant_db), pointer :: pl_db

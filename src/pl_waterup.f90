@@ -44,6 +44,7 @@
       use urban_data_module
       use constituent_mass_module !rtb salt
       use salt_data_module !rtb salt
+      use plant_opts_module, only : aer_rootzone, aer_min_dep
       
       implicit none
       
@@ -64,6 +65,12 @@
       real :: wuse = 0.      !mm H2O    |water uptake by plants in each soil layer
       real :: satco = 0.     !          | 
       real :: scparm = 0.    !          |  
+      real :: zdep = 0.      !mm        |aeration-stress zone depth (aer_rootzone = 1)
+      real :: ztop = 0.      !mm        |top of current layer
+      real :: zfr = 0.       !none      |fraction of layer inside the zone
+      real :: swz = 0.       !mm H2O    |soil water in the zone
+      real :: fcz = 0.       !mm H2O    |field capacity water in the zone
+      real :: ulz = 0.       !mm H2O    |saturation water in the zone
       real :: reduc_salt = 0.                                                !rtb salt
       real :: reduc_salt_min = 0.                                            !rtb salt
       real :: sw_decrease = 0.                                               !rtb salt
@@ -79,7 +86,33 @@
       idp = pcom(j)%plcur(ipl)%idplt
        
       !! compute aeration stress
-      if (soil(j)%sw > soil(j)%sumfc) then
+      if (aer_rootzone == 1) then
+        !! century_p option: saturation of the root zone (at least aer_min_dep deep) only
+        zdep = Max(pcom(j)%plg(ipl)%root_dep, aer_min_dep)
+        swz = 0.
+        fcz = 0.
+        ulz = 0.
+        ztop = 0.
+        do k = 1, soil(j)%nly
+          if (ztop >= zdep) exit
+          zfr = 1.
+          if (soil(j)%phys(k)%d > zdep .and. soil(j)%phys(k)%d > ztop)                 &
+            zfr = (zdep - ztop) / (soil(j)%phys(k)%d - ztop)
+          swz = swz + zfr * soil(j)%phys(k)%st
+          fcz = fcz + zfr * soil(j)%phys(k)%fc
+          ulz = ulz + zfr * soil(j)%phys(k)%ul
+          ztop = soil(j)%phys(k)%d
+        end do
+        if (swz > fcz .and. ulz > fcz) then
+          satco = (swz - fcz) / (ulz - fcz)
+          scparm = 100. * (satco - pldb(idp)%aeration) / (1.0001 - pldb(idp)%aeration)
+          if (scparm > 0.) then
+            pcom(j)%plstr(ipl)%strsa = 1. - (scparm / (scparm + Exp(2.9014 - .03867 * scparm)))
+          else
+            pcom(j)%plstr(ipl)%strsa = 1.
+          end if
+        end if
+      else if (soil(j)%sw > soil(j)%sumfc) then
         satco = (soil(j)%sw - soil(j)%sumfc) / (soil(j)%sumul - soil(j)%sumfc)
         scparm = 100. * (satco - pldb(idp)%aeration) / (1.0001 - pldb(idp)%aeration)
         if (scparm > 0.) then

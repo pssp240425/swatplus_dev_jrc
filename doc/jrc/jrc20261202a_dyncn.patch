@@ -1,0 +1,184 @@
+--- a/src/surface.f90
++++ b/src/surface.f90
+@@ -25,6 +25,7 @@
+       use hru_module, only : hru, surfq, ihru,    &
+         qp_cms, precip_eff, qday                  !rtb gwflow
+       use soil_module
++      use hydro_opts_module, only : cn_dyn_day
+       use urban_data_module
+       use output_landscape_module
+       
+@@ -43,6 +44,7 @@
+       irmmdt = 0.
+ 
+       !!calculate subdaily curve number value
++      call cn_dyn_day(j)      !! jrc20261202a: dynamic CN2 (no-op unless hydro_opts.bsn dyn_cn 1)
+       call sq_dailycn
+ 
+       !! compute runoff - surfq in mm H2O
+--- a/src/proc_bsn.f90
++++ b/src/proc_bsn.f90
+@@ -6,6 +6,7 @@
+       use plant_opts_module, only : plant_opts_read
+       use n_opts_module, only : n_opts_read
+       use tile_opts_module, only : tile_opts_read
++      use hydro_opts_module, only : hydro_opts_read
+       implicit none
+       
+       external :: basin_print_codes_read, basin_prm_default, basin_read_cc, basin_read_objs, &
+@@ -42,6 +43,7 @@
+       call plant_opts_read
+       call n_opts_read
+       call tile_opts_read
++      call hydro_opts_read
+ 
+       return
+       
+--- /dev/null
++++ b/src/hydro_opts_module.f90
+@@ -0,0 +1,109 @@
++      module hydro_opts_module
++!!    jrc20261202a: optional hydrology options (file hydro_opts.bsn; absent = all off, outputs unchanged)
++!!
++!!    dyn_cn = 1: dynamic runoff curve number. The CN2 set by the inputs (cntable via landuse, or a later cnup
++!!    schedule / decision-table action) is the BASE value for a bare, freshly consolidated surface with no residue.
++!!    Each day the effective CN2 is
++!!        cn2_eff = cn2_base - cn_res * cov - cn_rough * rough - cn_cons * cons        (bounded 35-98)
++!!      cov   = 1 - exp(-cov_k * surface residue Mg/ha)                    residue cover fraction (Gregory 1982 form)
++!!      rough = tillage roughness, set to max(rough, effmix) at each tillage pass and decayed by rain:
++!!              rough = rough * exp(-precip_eff / rough_p)                 (RUSLE2-style roughness decay)
++!!      cons  = undisturbed-surface (macropore/aggregate) status, cut to cons * (1 - effmix) at tillage and
++!!              rebuilt toward 1 with time constant cons_tau years
++!!    cn2_eff goes through curno (moisture condition I/III and the cn3_swf shape) as any CN change does, so the
++!!    daily soil-moisture adjustment (sq_dailycn) is unchanged. A cnup or decision-table CN change is detected
++!!    (cn2 differs from the last value set here) and becomes the new base.
++!!
++!!    hydro_opts.bsn: title line, then 'key value' lines in any order:
++!!      dyn_cn 1 | cn_res 6. | cov_k 0.5 | cn_rough 3. | rough_p 60. | cn_cons 4. | cons_tau 3.
++!!    Output: daily cn (hru_wb) is the moisture-adjusted value of cn2_eff as before.
++
++      implicit none
++
++      integer :: dyn_cn = 0           !! 1 = dynamic curve number on
++      real :: cn_res = 6.             !! CN points at full residue cover
++      real :: cov_k = 0.5             !! ha/Mg, residue mass -> cover coefficient
++      real :: cn_rough = 3.           !! CN points at full tillage roughness
++      real :: rough_p = 60.           !! mm effective rain for roughness to decay by 1/e
++      real :: cn_cons = 4.            !! CN points for a fully undisturbed (long no-till) surface
++      real :: cons_tau = 3.           !! yr, rebuild time constant of the undisturbed-surface status
++
++      real, dimension (:), allocatable :: cn2_base, cn_last, rough_st, cons_st
++
++      contains
++
++      subroutine hydro_opts_read
++      logical :: i_exist
++      integer :: iu, eof, k
++      real :: x
++      character(len=200) :: line
++      inquire (file="hydro_opts.bsn", exist=i_exist)
++      if (i_exist) then
++        open (newunit=iu, file="hydro_opts.bsn", iostat=eof)
++        read (iu, '(a)', iostat=eof) line
++        do
++          read (iu, '(a)', iostat=eof) line
++          if (eof /= 0) exit
++          line = adjustl(line)
++          k = index(line, " ")
++          if (k < 2) cycle
++          read (line(k:), *, iostat=eof) x
++          if (eof /= 0) then
++            eof = 0; cycle
++          end if
++          select case (line(1:k-1))
++          case ("dyn_cn");   if (x == 0. .or. x == 1.) dyn_cn = nint(x)
++          case ("cn_res");   if (x >= 0. .and. x <= 40.) cn_res = x
++          case ("cov_k");    if (x > 0.) cov_k = x
++          case ("cn_rough"); if (x >= 0. .and. x <= 40.) cn_rough = x
++          case ("rough_p");  if (x > 0.) rough_p = x
++          case ("cn_cons");  if (x >= 0. .and. x <= 40.) cn_cons = x
++          case ("cons_tau"); if (x > 0.) cons_tau = x
++          end select
++        end do
++        close (iu)
++      end if
++      write (9001,'(a,i2,6(a,f7.3))') " hydro opts: dyn_cn ", dyn_cn, "  cn_res ", cn_res, "  cov_k ", cov_k, &
++           "  cn_rough ", cn_rough, "  rough_p ", rough_p, "  cn_cons ", cn_cons, "  cons_tau ", cons_tau
++      end subroutine hydro_opts_read
++
++      subroutine cn_dyn_alloc
++      use hru_module, only : cn2
++      integer :: n
++      n = size(cn2)
++      allocate (cn2_base(n), cn_last(n), rough_st(n), cons_st(n))
++      cn2_base = 0.; cn_last = -99.; rough_st = 0.; cons_st = 0.
++      end subroutine cn_dyn_alloc
++
++      subroutine cn_dyn_till (j, effmix)
++      !! called at each tillage pass (not biological mixing)
++      integer, intent (in) :: j
++      real, intent (in) :: effmix
++      real :: e
++      if (dyn_cn /= 1) return
++      if (.not. allocated(cn2_base)) call cn_dyn_alloc
++      e = max(0., min(1., effmix))
++      rough_st(j) = max(rough_st(j), e)
++      cons_st(j) = cons_st(j) * (1. - e)
++      end subroutine cn_dyn_till
++
++      subroutine cn_dyn_day (j)
++      !! before sq_dailycn: set today's CN2 from the state, then advance the state with today's rain
++      use hru_module, only : cn2, precip_eff
++      use organic_mineral_mass_module, only : pl_mass
++      integer, intent (in) :: j
++      real :: cov, cne
++      external :: curno
++      if (dyn_cn /= 1) return
++      if (.not. allocated(cn2_base)) call cn_dyn_alloc
++      if (abs(cn2(j) - cn_last(j)) > 1.e-4) cn2_base(j) = cn2(j)    !! first day, cnup or decision-table change
++      cov = 1. - exp(-cov_k * max(0., pl_mass(j)%abg_rsd_tot%m) / 1000.)
++      cne = cn2_base(j) - cn_res * cov - cn_rough * rough_st(j) - cn_cons * cons_st(j)
++      cne = max(35., min(98., cne))
++      if (abs(cne - cn2(j)) > 0.05) call curno (cne, j)
++      cn_last(j) = cn2(j)
++      rough_st(j) = rough_st(j) * exp(-max(0., precip_eff) / rough_p)
++      cons_st(j) = cons_st(j) + (1. - cons_st(j)) * (1. - exp(-1. / (365. * cons_tau)))
++      end subroutine cn_dyn_day
++
++      end module hydro_opts_module
+--- a/src/mgt_newtillmix_cswat0.f90
++++ b/src/mgt_newtillmix_cswat0.f90
+@@ -35,6 +35,7 @@
+       use tillage_data_module
+       
+       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
++      use hydro_opts_module, only : cn_dyn_till
+       implicit none
+       
+       external :: mgt_tillfactor
+@@ -109,6 +110,7 @@
+         bio_mix_event = .false.
+         emix = tilldb(idtill)%effmix
+         dtil = tilldb(idtill)%deptil
++        call cn_dyn_till(jj, emix)    !! jrc20261202a dynamic CN
+         tillage_days(jj) = 0
+         tillage_depth(jj) = dtil
+         tillage_switch(jj) = 1
+--- a/src/mgt_newtillmix_cswat1.f90
++++ b/src/mgt_newtillmix_cswat1.f90
+@@ -37,6 +37,7 @@
+       
+       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
+       use carbon_module, only : mix_fix
++      use hydro_opts_module, only : cn_dyn_till
+       implicit none
+       
+       external :: mgt_tillfactor,  fcgd
+@@ -110,6 +111,7 @@
+       !! tillage operation
+       emix = tilldb(idtill)%effmix
+       dtil = tilldb(idtill)%deptil
++      if (.not. bio_mix_event) call cn_dyn_till(jj, emix)    !! jrc20261202a dynamic CN
+       tillage_days(jj) = 0
+       tillage_depth(jj) = dtil
+       tillage_switch(jj) = 1

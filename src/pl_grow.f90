@@ -12,7 +12,7 @@
       implicit none 
       
       external :: pl_biomass_gro, pl_dormant, pl_leaf_gro, pl_leaf_senes, pl_nut_demand, pl_partition, &
-                  pl_root_gro, pl_seed_gro, chg_par, theta, pl_mortality
+                  pl_root_gro, pl_seed_gro, chg_par, theta, pl_mortality, pl_root_tov
       
       integer :: j = 0          !none               |HRU number
       integer :: idp = 0        !none               |plant number from plants.plt
@@ -54,6 +54,9 @@
 
         end if
         
+        !! jrc-peren: live-root turnover of herbaceous perennials (every day the plant is alive)
+        if (pcom(j)%plcur(ipl)%gro == "y") call pl_root_tov
+
         if (time%end_yr == 1) call pl_mortality
 
       end do    ! loop for number of plants

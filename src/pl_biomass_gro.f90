@@ -14,6 +14,7 @@
       use salt_data_module, only : salt_effect
       use output_landscape_module
       
+      use p_balance_module, only : met_add, mt_bio
       implicit none 
       
       external :: pl_nup, pl_pup, pl_tstr, salt_uptake, cs_uptake
@@ -144,6 +145,7 @@
           pl_mass_up%m = bioday * pcom(j)%plstr(ipl)%reg
           pl_mass_up%c = 0.42 * pl_mass_up%m
           hpw_d(j)%bm_grow = hpw_d(j)%bm_grow + pl_mass_up%m
+          call met_add (j, mt_bio, pl_mass_up%m)
           hpw_d(j)%c_gro = hpw_d(j)%c_gro + pl_mass_up%c
                 
           !! increase in plant c

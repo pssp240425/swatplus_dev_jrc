@@ -43,6 +43,7 @@
       use plant_module
       use output_landscape_module
 
+      use p_balance_module, only : nbal_add, nbal_add_prof, nb_uptake, np_fixn
       implicit none
       
       external :: nuts, pl_nfix
@@ -83,6 +84,7 @@
         !uno3l = Min(unmx, soil1(j)%mn(l)%no3)
         nplnt(j) = nplnt(j) + uno3l 
         soil1(j)%mn(l)%no3 = soil1(j)%mn(l)%no3 - uno3l
+        call nbal_add (j, l, nb_uptake, uno3l)
         ! print*, "in pl_nup.f90", l, soil1(j)%mn(l)%no3, uno3l 
       end do
       if (nplnt(j) < 0.) nplnt(j) = 0.
@@ -93,6 +95,7 @@
       end if
 
       nplnt(j) = nplnt(j) + fixn
+      call nbal_add_prof (j, np_fixn, fixn)
       pl_mass(j)%tot(ipl)%n = pl_mass(j)%tot(ipl)%n + nplnt(j)
       pl_mass(j)%ab_gr(ipl)%n = pl_mass(j)%ab_gr(ipl)%n + nplnt(j) * (1. - pcom(j)%plg(ipl)%root_frac)
       pl_mass(j)%root(ipl)%n = pl_mass(j)%root(ipl)%n + nplnt(j) * pcom(j)%plg(ipl)%root_frac

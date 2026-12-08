@@ -1,0 +1,199 @@
+--- carbon_module.f90.29d	2026-11-30 18:19:22
++++ swatplus-main/src/carbon_module.f90	2026-11-30 18:19:22
+@@ -41,6 +41,11 @@
+       real :: org_to_hs = 0.
+       real :: surf_lig_k = 0.       !! jrc20261129a: surface-residue decay x exp(-k (lignin_abg - lig_ref)); 0 = off (CENTURY k ~3)
+       real :: surf_lig_ref = 0.12   !! reference aboveground lignin fraction (crop at lig_ref keeps plnt_decomp)
++      !! jrc20261130a options (optional file carbon_opts.bsn, 'key value' lines; absent = off):
++      integer :: abco2_file = 0       !! 1 = use carbon_lyr.bsn abco2 in every layer (0 = layers 2..n: 0.17 + 0.0068 sand %)
++      integer :: soil_rsd_decay = 0   !! 1 = buried residue decays at a rate (plnt_decomp x C:N/C:P x temp/water) instead of
++                                      !!     moving to litter in full each day; 0 = as before
++      real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)
+       real :: man_c_applied = 0.      !! jrc20261129d: organic C added by the last pl_manure call(s) (kg C/ha), for reporting
+       integer :: lyr_sorb = 0         !! jrc20261129c: 1 = microbial-C leaching in layers 2..n uses the layer-1 sorption (Kd) term
+       real :: surf_resp_frac = 0.   !! jrc20261128a: fraction of decomposed surface-residue C respired at the surface
+--- carbon_init_read.f90.29d	2026-11-30 18:19:22
++++ swatplus-main/src/carbon_init_read.f90	2026-11-30 18:19:22
+@@ -4,7 +4,8 @@
+ !!      line 2: header   seq_excl_litter  passive_cap  mathers_fallback
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+-      use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb
++      use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
++        abco2_file, soil_rsd_decay, soil_resp_frac
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -82,5 +83,27 @@
+            "  surf_lig_ref: ", surf_lig_ref
+       write (9001,'(a,f6.3)') " carbon init option surf_resp_frac (surface-residue C respired at the surface): ", surf_resp_frac
+       write (9001,'(a,f6.3)') " carbon init option org_to_hs (0 = all to litter, <0 = 1 - rtof): ", org_to_hs
++      !! jrc20261130a: optional carbon_opts.bsn - title line, then 'key value' lines (any order)
++      inquire (file="carbon_opts.bsn", exist=i_exist)
++      if (i_exist) then
++        open (newunit=iu, file="carbon_opts.bsn", iostat=eof)
++        read (iu, '(a)', iostat=eof) line
++        do
++          read (iu, '(a)', iostat=eof) line
++          if (eof /= 0) exit
++          line = adjustl(line)
++          if (line(1:10) == "abco2_file") then
++            read (line(11:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) abco2_file = isorb
++          else if (line(1:14) == "soil_rsd_decay") then
++            read (line(15:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) soil_rsd_decay = isorb
++          else if (line(1:14) == "soil_resp_frac") then
++            read (line(15:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) soil_resp_frac = srf
++          end if
++          eof = 0
++        end do
++        close (iu)
++      end if
++      write (9001,'(a,i2,a,i2,a,f6.3)') " carbon opts: abco2_file ", abco2_file, "  soil_rsd_decay ", soil_rsd_decay, &
++           "  soil_resp_frac ", soil_resp_frac
+       return
+       end subroutine carbon_init_read
+--- cbn_rsd_transfer.f90.29d	2026-11-30 18:19:22
++++ swatplus-main/src/cbn_rsd_transfer.f90	2026-11-30 18:19:47
+@@ -37,6 +37,8 @@
+       use plant_module
+       use plant_data_module
+       use output_landscape_module, only : hnb_d
++      use carbon_module, only : soil_rsd_decay, soil_resp_frac, cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_lig_k, &
++        surf_lig_ref, hsc_d
+       
+       implicit none 
+ 
+@@ -52,6 +54,8 @@
+       real :: lmf = 0.      !none          |metabolic fraction of residue (CENTURY: 0.85-0.018*RLN)
+       real :: lsf = 0.      !none          |structural fraction of residue (1-LMF)
+       real :: rlr = 0.      !none          |lignin fraction going to structural (<= LSF)
++      type (residue_origin) :: dec          !! jrc20261130a: decomposed buried residue today (abg + blg)
++      real :: sut = 0., cdg = 0., csf = 0., cnr = 0., cpr = 0., ca = 0., xx = 0., resp_c = 0.
+ 
+       j = ihru
+       nactfr = .02
+@@ -73,12 +77,38 @@
+             !! move ALL soil residue (decr = 1.0) into the CENTURY pools, then zero the
+             !! residue pool. Partition the above- and below-ground components separately so
+             !! each uses its own lignin fraction (lig_frac_abg vs lig_frac_blg).
++            if (soil_rsd_decay == 0) then
+             transfer = soil1(j)%pl(ipl)%rsd(k)
+             soil1(j)%rsd_tot(k) = soil1(j)%rsd_tot(k) - sum_origin(transfer)
+             soil1(j)%pl(ipl)%rsd(k) = rsd_originz
+ 
+             call partition_rsd (transfer%abg, res_part_fracs(idp)%lig_frac_abg)
+             call partition_rsd (transfer%blg, res_part_fracs(idp)%lig_frac_blg)
++            else
++            !! jrc20261130a: buried residue (chunks: roots, tilled-in residue) decays at a rate - the soil counterpart
++            !! of cbn_surfrsd_decomp: plnt_decomp x C:N/C:P factor x layer temperature/water factor (x lignin factor
++            !! when surf_lig_k > 0), floored at decr_min. A fraction soil_resp_frac of the decomposed C (and mass) is
++            !! respired (bacterial/fungal breakdown, reported in soil respiration); the rest and all N and P go to
++            !! metabolic/structural litter by the lignin/N split. Undecomposed residue stays in the residue pool.
++            sut = .1 + .9 * Sqrt(soil(j)%phys(k)%st / soil(j)%phys(k)%fc)
++            sut = Max(.05, sut)
++            xx = soil(j)%phys(k)%tmp
++            cdg = .9 * xx / (xx + Exp(9.93 - .312 * xx)) + .1
++            cdg = Max(.1, cdg)
++            csf = Sqrt(Max(0., cdg * sut))
++            dec = rsd_originz
++            call decay_part (soil1(j)%pl(ipl)%rsd(k)%abg, res_part_fracs(idp)%lig_frac_abg, dec%abg)
++            call decay_part (soil1(j)%pl(ipl)%rsd(k)%blg, res_part_fracs(idp)%lig_frac_blg, dec%blg)
++            soil1(j)%pl(ipl)%rsd(k)%abg = soil1(j)%pl(ipl)%rsd(k)%abg - dec%abg
++            soil1(j)%pl(ipl)%rsd(k)%blg = soil1(j)%pl(ipl)%rsd(k)%blg - dec%blg
++            soil1(j)%rsd_tot(k) = soil1(j)%rsd_tot(k) - sum_origin(dec)
++            resp_c = soil_resp_frac * (dec%abg%c + dec%blg%c)
++            hsc_d(j)%rsp_c = hsc_d(j)%rsp_c + resp_c
++            dec%abg%c = dec%abg%c * (1. - soil_resp_frac); dec%abg%m = dec%abg%m * (1. - soil_resp_frac)
++            dec%blg%c = dec%blg%c * (1. - soil_resp_frac); dec%blg%m = dec%blg%m * (1. - soil_resp_frac)
++            call partition_rsd (dec%abg, res_part_fracs(idp)%lig_frac_abg)
++            call partition_rsd (dec%blg, res_part_fracs(idp)%lig_frac_blg)
++            end if
+ 
+           end if    ! soil temp > 0
+ 
+@@ -96,6 +126,31 @@
+       !! (which forced lignin to 80% of structural and could drive meta_frac negative).
+       !! Applied once per origin (t) with that origin's lignin fraction (clg); j, k and
+       !! rln/lmf/lsf/rlr are host-associated.
++      !! jrc20261130a: today's decomposed part of one origin's buried residue (rate-limited)
++      subroutine decay_part (r, clg_o, d)
++        type (organic_mass), intent (in) :: r
++        real, intent (in) :: clg_o
++        type (organic_mass), intent (out) :: d
++        real :: dr
++        d = r
++        d%m = 0.; d%c = 0.; d%n = 0.; d%p = 0.
++        if (r%m < 1.e-6 .or. r%c < 1.e-6) return
++        if (r%n > 1.e-6) then
++          cnr = Min(cnr_cap, r%c / r%n); ca = Exp(-.693 * (cnr - cnr_ref) / cnr_ref)
++        else
++          ca = 1.
++        end if
++        if (r%p > 1.e-6) then
++          cpr = Min(cpr_cap, r%c / r%p); ca = Min(ca, Exp(-.693 * (cpr - cpr_ref) / cpr_ref))
++        end if
++        ca = Min(ca, 1.)
++        dr = pldb(idp)%rsdco_pl * ca * csf
++        dr = Max(bsn_prm%decr_min, dr)
++        if (surf_lig_k > 0.) dr = dr * Exp(-surf_lig_k * (clg_o - surf_lig_ref))
++        dr = Min(dr, 1.)
++        d%m = dr * r%m; d%c = dr * r%c; d%n = dr * r%n; d%p = dr * r%p
++      end subroutine decay_part
++
+       subroutine partition_rsd (t, clg_o)
+         type (organic_mass), intent (in) :: t     ! one origin's residue (abg or blg)
+         real, intent (in) :: clg_o                ! that origin's lignin fraction
+--- cbn_zhang2.f90.29d	2026-11-30 18:19:22
++++ swatplus-main/src/cbn_zhang2.f90	2026-11-30 18:19:22
+@@ -521,7 +521,7 @@
+             end if    
+           else    !  if (k == 1)  
+             ! set nitrogen carbon ratios for lower layers
+-            org_allo(cf_lyr)%abco2 = 0.17 + 0.0068 * soil(j)%phys(k)%sand
++            if (abco2_file == 0) org_allo(cf_lyr)%abco2 = 0.17 + 0.0068 * soil(j)%phys(k)%sand   !! jrc20261130a: abco2_file = 1 keeps carbon_lyr.bsn
+             !carbdb%hs_rate=prmt(47) !century slow humus transformation rate d^-1(0.00041_0.00068) original value = 0.000548,
+             !carbdb%hp_rate=prmt(48) !century passive humus transformation rate d^-1(0.0000082_0.000015) original value = 0.000012 
+             xbm = .25 + .0075 * soil(j)%phys(k)%sand
+--- cbn_surfrsd_decomp.f90.29d	2026-11-30 18:55:35
++++ swatplus-main/src/cbn_surfrsd_decomp.f90	2026-11-30 18:55:35
+@@ -36,7 +36,7 @@
+       use soil_module
+       use plant_module
+       use plant_data_module
+-      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref
++      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay
+       use output_landscape_module, only : hnb_d
+       
+       use p_balance_module, only : pbal_add, pb_srsd_in
+@@ -61,6 +61,7 @@
+       real :: cdg = 0.      !none          |soil temperature factor
+       real :: sut = 0.      !none          |soil water factor
+       type (organic_mass) :: rsd_to_soil  !       |decomposed surface residue passed to layer 1 after surface respiration
++      real :: rln_s = 0., lmf_s = 0., lsf_s = 0., rlr_s = 0., clg_s = 0.   !! jrc20261130a: direct-to-litter split
+       j = ihru
+       !zero transformations for summing layers
+       hnb_d(j)%act_nit_n = 0.
+@@ -132,7 +133,22 @@
+             rsd_to_soil = decomp
+             rsd_to_soil%c = decomp%c * (1. - surf_resp_frac)
+             rsd_to_soil%m = decomp%m * (1. - surf_resp_frac)
+-            soil1(j)%pl(ipl)%rsd(1)%abg = soil1(j)%pl(ipl)%rsd(1)%abg + rsd_to_soil
++            if (soil_rsd_decay == 1 .and. allocated(res_part_fracs)) then
++              !! jrc20261130a: material decomposed at the surface is already broken down -> straight to layer-1
++              !! metabolic/structural litter (CENTURY lignin/N split), not back into the buried-residue pool,
++              !! which would decay and respire it a second time
++              clg_s = res_part_fracs(idp)%lig_frac_abg
++              rln_s = clg_s * rsd_to_soil%m / (rsd_to_soil%n + 1.e-5)
++              lmf_s = Max(0.01, Min(0.7, 0.85 - 0.018 * rln_s))
++              lsf_s = 1. - lmf_s
++              rlr_s = Min(Min(0.8, clg_s), lsf_s)
++              soil1(j)%meta(1) = soil1(j)%meta(1) + lmf_s * rsd_to_soil
++              soil1(j)%str(1)  = soil1(j)%str(1)  + lsf_s * rsd_to_soil
++              soil1(j)%lig(1)  = soil1(j)%lig(1)  + rlr_s * rsd_to_soil
++              soil1(j)%nonlig(1)%c = soil1(j)%nonlig(1)%c + (lsf_s - rlr_s) * rsd_to_soil%c
++            else
++              soil1(j)%pl(ipl)%rsd(1)%abg = soil1(j)%pl(ipl)%rsd(1)%abg + rsd_to_soil
++            end if
+             call pbal_add (j, 1, pb_srsd_in, decomp%p)
+             call nbal_add (j, 1, nb_srsd_in, decomp%n)
+ 

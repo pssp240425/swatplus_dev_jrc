@@ -1,5 +1,6 @@
       subroutine mgt_sched (isched)
 
+      use fertilizer_data_module, only : manure_db
       use plant_data_module
       use mgt_operations_module
       use tillage_data_module
@@ -19,6 +20,8 @@
       use maximum_data_module
       use aquifer_module
       
+      use n_opts_module, only : cur_inject_dep
+      use carbon_module, only : hsc_d, man_c_applied   !! jrc20261129d
       implicit none
       
       external :: cs_fert, cs_fert_wet, curno, mgt_harvbiomass, mgt_harvgrain, mgt_harvresidue, &
@@ -161,6 +164,7 @@
                   pcom(j)%days_harv = 1       !reset days since last harvest    
                     
                   !check minimum biomass for harvest
+                  pl_yield = orgz   !! jrc-harvfix: clear stale yield from a previous harvest
                   if (biomass > harvop_db(iharvop)%bm_min) then
                     !harvest specific type
                     select case (harvop_db(iharvop)%typ)
@@ -273,6 +277,7 @@
                   pcom(j)%days_kill = 1       !reset days since last kill       
                     
                   !check minimum biomass for harvest
+                  pl_yield = orgz   !! jrc-harvfix: clear stale yield from a previous harvest
                   if (biomass > harvop_db(iharvop)%bm_min) then
                     !harvest specific type
                     select case (harvop_db(iharvop)%typ)
@@ -404,7 +409,18 @@
             ifrt = mgt%op1                          !fertilizer type from fert data base
             frt_kg = mgt%op3                        !amount applied in kg/ha
             ifertop = mgt%op4                       !surface application fraction from chem app data base
-              call pl_manure (ifrt, frt_kg, chemapp_db(ifertop)%surf_frac)
+              !! op1 is the manure_db (manure.frt) index; nutrients live in manure_om, reached
+              !! through manure_db%iorg_min (indexing manure_om with op1 read the wrong record,
+              !! or the empty record 0 when the name was not found)
+              if (ifrt > 0) then
+                cur_inject_dep = chemapp_db(ifertop)%inject_dep
+                man_c_applied = 0.
+                call pl_manure (manure_db(ifrt)%iorg_min, frt_kg, chemapp_db(ifertop)%surf_frac)
+                hsc_d(j)%man_app_c = hsc_d(j)%man_app_c + man_c_applied   !! jrc20261129d: report manure C applied
+              else
+                cur_inject_dep = chemapp_db(ifertop)%inject_dep
+                call pl_manure (0, frt_kg, chemapp_db(ifertop)%surf_frac)
+              end if
               call salt_fert(j,ifrt,frt_kg,ifertop) !rtb salt 
               call cs_fert(j,ifrt,frt_kg,ifertop) !rtb cs
               if (pco%mgtout == "y") then
@@ -444,8 +460,9 @@
             grz_dbid(j) = mgt%op1     !! remember this HRU's grazeop_db index for the daily graze loop
 
             if (pco%mgtout == "y") then
+              !! jrc20261129d: plant_bioms column = community aboveground biomass (was pl_mass%tot of slot op2, 0 -> 1)
               write (2612, *) j, time%yrc, time%mo, time%day_mo, mgt%op_char, "    GRAZE ",     &
-                phubase(j), pcom(j)%plcur(ipl)%phuacc, soil(j)%sw,pl_mass(j)%tot(ipl)%m,        &
+                phubase(j), pcom(j)%plcur(ipl)%phuacc, soil(j)%sw,pl_mass(j)%ab_gr_com%m,       &
                 pl_mass(j)%abg_rsd_tot%m, sol_sumno3(j), sol_sumsolp(j), grazeop_db(mgt%op1)%eat,   &
                 grazeop_db(mgt%op1)%manure
             endif

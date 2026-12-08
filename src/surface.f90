@@ -25,6 +25,7 @@
       use hru_module, only : hru, surfq, ihru,    &
         qp_cms, precip_eff, qday                  !rtb gwflow
       use soil_module
+      use hydro_opts_module, only : cn_dyn_day
       use urban_data_module
       use output_landscape_module
       
@@ -43,6 +44,7 @@
       irmmdt = 0.
 
       !!calculate subdaily curve number value
+      call cn_dyn_day(j)      !! jrc20261202a: dynamic CN2 (no-op unless hydro_opts.bsn dyn_cn 1)
       call sq_dailycn
 
       !! compute runoff - surfq in mm H2O

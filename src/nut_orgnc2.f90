@@ -27,6 +27,7 @@
       use plant_module
       use plant_data_module
       
+      use p_balance_module, only : nbal_add_prof, np_sedorgn_rep
       implicit none
 
       integer :: j = 0       !none          |HRU number
@@ -76,6 +77,7 @@
       !! organic n leaving hru
       conc = c_ly1 * er / wt1
       sedorgn(j) = .001 * conc * sedyld(j) / hru(j)%area_ha
+      call nbal_add_prof (j, np_sedorgn_rep, sedorgn(j))
 
       !! update soil carbon organic nitrogen pools
       if (c_ly1 > 1.e-6) then
@@ -159,8 +161,11 @@
         if (c_microb_perc >=.01) then
           flo_tot = soil(j)%ly(ly)%prk + soil(j)%ly(ly)%flat
           if (flo_tot > 0.) then
-            c_vert = c_microb_perc * (1. - EXP(-flo_tot / (soil(j)%phys(ly)%por *         &
-                                       soil(j)%phys(ly)%thick - soil(j)%phys(ly)%wpmm)))
+            flo_loss_co = soil(j)%phys(ly)%por * soil(j)%phys(ly)%thick - soil(j)%phys(ly)%wpmm
+            !! jrc20261129c: optional sorption (Kd = 1e-4 koc * layer C) as in layer 1 and in EPIC
+            if (lyr_sorb == 1) flo_loss_co = flo_loss_co + .0001 * cb_wtr_coef%prmt_21 *          &
+                (soil1(j)%str(ly)%c + soil1(j)%meta(ly)%c + soil1(j)%hp(ly)%c + soil1(j)%hs(ly)%c + c_microb_perc)
+            c_vert = c_microb_perc * (1. - EXP(-flo_tot / flo_loss_co))
           end if
         end if
         soil(j)%ly(ly)%latc = c_vert * (soil(j)%ly(ly)%flat/(soil(j)%ly(ly)%prk +         &

@@ -28,6 +28,7 @@
          sedorgp, latq, qtile 
       use soil_module
       
+      use p_balance_module, only : pbal_add_prof, pp_lat_orgp, nbal_add_prof, np_lat_orgn
       implicit none
 
       integer :: j = 0          !none          |HRU number
@@ -49,7 +50,11 @@
       !! organic n and p in the lateral flow     - by J.Jeong BREC 2011  
       !mm*mg/L*1000L/m3*kg/1000000mg*m3/10ha-mm=kg/ha
       sedorgn(j) = sedorgn(j) + latq(j) * hru(j)%hyd%lat_orgn /10000.
+      call nbal_add_prof (j, np_lat_orgn, max(0., latq(j) * hru(j)%hyd%lat_orgn / 10000.))
       sedorgp(j) = sedorgp(j) + latq(j) * hru(j)%hyd%lat_orgp /10000.
+      !! lateral organic P is a fixed concentration (lat_orgp, ppm) times lateral flow; it is
+      !! NOT drawn from any soil pool, so it is booked as an external load in the P balance
+      call pbal_add_prof (j, pp_lat_orgp, max(0., latq(j) * hru(j)%hyd%lat_orgp / 10000.))
 
       if (sedyld(j) < 0.) sedyld(j) = 0.
       if (sanyld(j) < 0.) sanyld(j) = 0.0

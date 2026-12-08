@@ -13,6 +13,7 @@
       use pesticide_data_module, only : pestdb
       use output_ls_pesticide_module
       
+      use p_balance_module, only : met_add, mt_harv
       implicit none
      
       integer :: j = 0                  !none               |HRU number
@@ -50,8 +51,10 @@
           
       !! apply pest stress to harvest index - mass lost due to pests - don't add to residue
       pl_yield = (1. - pcom(j)%plcur(ipl)%pest_stress) * pl_yield
+      call met_add (j, mt_harv, pl_yield%m)
       !! add plant carbon for printing
-      hrc_d(j)%plant_surf_c = hrc_d(j)%plant_surf_c + pl_yield%c
+      !! jrc-peren: harvested biomass is exported, not a surface input (diagnostic only)
+      !hrc_d(j)%plant_surf_c = hrc_d(j)%plant_surf_c + pl_yield%c
       hpc_d(j)%harv_abgr_c = hpc_d(j)%harv_abgr_c + pl_yield%c
       
       !! adjust foliar and internal pesticide for plant removal
@@ -132,6 +135,8 @@
         pcom(j)%plcur(ipl)%phuacc = 0.
       end if
 
+      else
+        pl_yield = orgz   !! jrc-harvfix: no removal -> no reported yield
       end if   !ab_gr_bm > bm_min
       
       return

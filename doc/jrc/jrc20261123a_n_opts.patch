@@ -1,0 +1,60 @@
+--- _nlch_build/swatplus-main/src/n_opts_module.f90	2026-11-21 11:25:01
++++ _n2odef_build/swatplus-main/src/n_opts_module.f90	2026-11-23 22:49:30
+@@ -38,13 +38,14 @@
+       !! the multipliers follow the applied NH4: each application tags its NH4 with m, and the tag
+       !! is drawn down in proportion as layer NH4 is nitrified or volatilized
+       logical :: k2_by_hyd = .false.
+-      real, dimension(4) :: k2_hyd = 0.02
++      real, dimension(4) :: k2_hyd = 0.0025   !! jrc-n2o (2026-11-23): was 0.02
+       integer :: n_k2_fert = 0
+       character(len=40), dimension(50) :: k2_fert_name = ""
+       real, dimension(50) :: k2_fert_mult = 1.
+       real :: k2_manure_mult = 1.
+       real, dimension(:,:), allocatable :: nh4_tag, nh4_tagm   !! (hru, layer) tagged NH4 and NH4 x multiplier
+-      real :: k2_nit = 0.02         !! frac |nitrification N2O fraction (6th value; Liang et al. 2023
++      real :: k2_nit = 0.0025       !! frac |nitrification N2O fraction (6th value; Liang et al. 2023
++                                    !!       jrc-n2o (2026-11-23): default 0.0025 = 0.02 x 1/8 (ARDEC N2O)
+                                     !!       supplement 0.02; SWAT-C source "calibration" 0.0006)
+       real :: dnit_wfps_adj = 1.0   !! none |DayCent wfpsdnitadj: scales the WFPS inflection
+       !! fertilizer / manure placement (nitrogen.bsn 3rd value)
+@@ -78,7 +79,7 @@
+           if (eof /= 0) then
+             n2o_den_opt = 0
+             n2o_nit_opt = 0
+-            k2_nit = 0.02
++            k2_nit = 0.0025   !! jrc-n2o: was 0.02
+             read (line, *, iostat=eof) iv, dnit_wfps_adj, fert_inc_dep
+           end if
+           if (eof /= 0) then
+@@ -104,23 +105,25 @@
+           denit_opt = iv
+         else
+           !! absent file -> suite ("universal") settings used at every test site (2026-11-21):
+-          !! 4 1.0 150. 2 2 0.02 + k2_hyd 0.005 0.01 0.02 0.03, k2_fert anh_nh3 2.0, k2_manure 1.5.
++          !! jrc-n2o (2026-11-23): 4 1.0 150. 1 2 0.0025 + k2_hyd 0.000625 0.00125 0.0025 0.00375, k2_fert anh_nh3 2.0,
++          !! k2_manure 1.5 (was 4 1.0 150. 2 2 0.02 + k2_hyd 0.005 0.01 0.02 0.03): DayCent N2:N2O ratio for
++          !! denitrification N2O and nitrification K2 x 1/8, from the ARDEC window-matched N2O test and the SP40 suite test.
+           !! A nitrogen.bsn file, when present, is read exactly as before.
+           denit_opt = 4
+           dnit_wfps_adj = 1.0
+           fert_inc_dep = 150.
+-          n2o_den_opt = 2
++          n2o_den_opt = 1        !! jrc-n2o: was 2 (R_CENTURY_CO2)
+           n2o_nit_opt = 2
+-          k2_nit = 0.02
+-          call parse_k2_line ("k2_hyd 0.005 0.01 0.02 0.03")
++          k2_nit = 0.0025
++          call parse_k2_line ("k2_hyd 0.000625 0.00125 0.0025 0.00375")
+           call parse_k2_line ("k2_fert anh_nh3 2.0")
+           call parse_k2_line ("k2_manure 1.5")
+-          write (9001,*) "nitrogen.bsn absent: suite defaults 4 1.0 150. 2 2 0.02 + k2 lines"
++          write (9001,*) "nitrogen.bsn absent: suite defaults 4 1.0 150. 1 2 0.0025 + k2 lines (jrc-n2o)"
+         end if
+         if (dnit_wfps_adj <= 0.) dnit_wfps_adj = 1.0
+         if (n2o_den_opt < 0 .or. n2o_den_opt > 2) n2o_den_opt = 0
+         if (n2o_nit_opt < 0 .or. n2o_nit_opt > 2) n2o_nit_opt = 0
+-        if (k2_nit < 0. .or. k2_nit > 1.) k2_nit = 0.02
++        if (k2_nit < 0. .or. k2_nit > 1.) k2_nit = 0.0025
+         write (9001,'(a,i3,a,f6.3,a,f8.1)') " nitrogen options denit_opt: ", denit_opt, "  dnit_wfps_adj: ", &
+              dnit_wfps_adj, "  fert_inc_dep: ", fert_inc_dep
+         write (9001,'(a,i3,a,i3,a,f8.5)') " nitrogen options n2o_den_opt: ", n2o_den_opt, "  n2o_nit_opt: ", &

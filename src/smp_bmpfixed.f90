@@ -34,7 +34,10 @@
       use hru_module, only : hru, sedyld, ihru, sedminpa, sedminps, sedorgp, sedorgn, surqsolp, surqno3,   &
          latno3
       
+      use p_balance_module, only : pbal_add_prof, pp_bmp_part, pp_bmp_sol
       implicit none
+      real :: bmp_p0 = 0.   !kg P/ha |particulate P before BMP
+      real :: bmp_s0 = 0.   !kg P/ha |soluble P before BMP
       
       integer :: j = 0       !none           |hru number
         
@@ -46,11 +49,15 @@
       sedyld(j) = sedyld(j) * (1. - hru(j)%lumv%bmp_sed)
 
       !! Particulate Phosphorus
+      bmp_p0 = sedminpa(j) + sedminps(j) + sedorgp(j)
+      bmp_s0 = surqsolp(j)
       sedminpa(j) = sedminpa(j) * (1. - hru(j)%lumv%bmp_pp)
       sedminps(j) = sedminps(j) * (1. - hru(j)%lumv%bmp_pp)
       sedorgp(j) = sedorgp(j) * (1. - hru(j)%lumv%bmp_pp)
       !! Soluble Phosphorus
       surqsolp(j) = surqsolp(j) * (1. - hru(j)%lumv%bmp_sp)
+      call pbal_add_prof (j, pp_bmp_part, bmp_p0 - (sedminpa(j) + sedminps(j) + sedorgp(j)))
+      call pbal_add_prof (j, pp_bmp_sol, bmp_s0 - surqsolp(j))
 
       !! Particulate Nitrogen
       sedorgn(j) = sedorgn(j) * (1. - hru(j)%lumv%bmp_pn)

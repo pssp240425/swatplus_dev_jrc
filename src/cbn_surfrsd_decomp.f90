@@ -36,9 +36,12 @@
       use soil_module
       use plant_module
       use plant_data_module
-      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref
+      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay, abg_resp_frac, &
+        dom_frac, dom_jmax, dom_k
       use output_landscape_module, only : hnb_d
       
+      use p_balance_module, only : pbal_add, pb_srsd_in
+      use p_balance_module, only : nbal_add, nb_srsd_in
       implicit none 
        
       integer :: j = 0      !none          |HRU number
@@ -58,7 +61,11 @@
       integer :: idp = 0    !none          |plant number in plant data module
       real :: cdg = 0.      !none          |soil temperature factor
       real :: sut = 0.      !none          |soil water factor
+      type (organic_mass) :: rsd_to_soil  !       |decomposed surface residue passed to layer 1 after surface respiration
+      real :: rln_s = 0., lmf_s = 0., lsf_s = 0., rlr_s = 0., clg_s = 0.   !! jrc20261130a: direct-to-litter split
+      real :: xdom = 0., jdom = 0., kdom = 0., ndom = 0., nres = 0., pdom = 0., nav = 0., jused = 0.   !! jrc20261205b
       j = ihru
+      jused = 0.
       !zero transformations for summing layers
       hnb_d(j)%act_nit_n = 0.
       hnb_d(j)%org_lab_p = 0.
@@ -114,11 +121,79 @@
             idp = pcom(j)%plcur(ipl)%idplt 
             decr = pldb(idp)%rsdco_pl * ca * csf
             decr = Max(bsn_prm%decr_min, decr)
+            !! jrc20261129b: lignin scaling of the surface decay rate (CENTURY-style), relative to surf_lig_ref.
+            !! Applied after the decr_min floor so high C:N residue (cotton, small-grain straw) sitting at the floor
+            !! is still differentiated by lignin (29a applied it before the floor, where cotton never responded).
+            if (surf_lig_k > 0.) then
+              if (allocated(res_part_fracs)) decr = decr * Exp(-surf_lig_k * (res_part_fracs(idp)%lig_frac_abg - surf_lig_ref))
+            end if
             decr = Min(decr, 1.)
             decomp = decr * pl_mass(j)%abg_rsd(ipl)
             pl_mass(j)%abg_rsd(ipl) = pl_mass(j)%abg_rsd(ipl) - decomp
             pl_mass(j)%abg_rsd_tot = pl_mass(j)%abg_rsd_tot - decomp
-            soil1(j)%pl(ipl)%rsd(1)%abg = soil1(j)%pl(ipl)%rsd(1)%abg + decomp
+            !! jrc20261128a: surface (fungal) respiration - a fraction of the decomposed C (and the matching mass)
+            !! is respired at the surface; N and P pass to layer 1 unchanged (no surface mineralization).
+            rsd_to_soil = decomp
+            !! jrc20261205b: dissolved / microbial route (Cotrufo et al. 2015) - part of the decomposed C goes straight to
+            !! layer-1 slow humus, saturating at dom_jmax per day; the rest (particulate route) continues as before
+            if (dom_frac > 0. .and. decomp%c > 1.e-9) then
+              xdom = dom_frac * decomp%c
+              if (dom_jmax > 0.) then
+                kdom = dom_k
+                if (kdom <= 0.) kdom = dom_jmax
+                jdom = dom_jmax * xdom / (kdom + xdom)
+                jdom = Min(jdom, Max(0., dom_jmax - jused))
+              else
+                jdom = xdom
+              end if
+              if (soil1(j)%hs(1)%c > 1.e-6) then
+                ndom = jdom * soil1(j)%hs(1)%n / soil1(j)%hs(1)%c
+                pdom = jdom * soil1(j)%hs(1)%p / soil1(j)%hs(1)%c
+              else
+                ndom = jdom / 10.
+                pdom = jdom / 80.
+              end if
+              nav = decomp%n + Max(0., soil1(j)%mn(1)%no3)
+              if (ndom > nav .and. ndom > 0.) then
+                jdom = jdom * nav / ndom
+                pdom = pdom * nav / ndom
+                ndom = nav
+              end if
+              pdom = Min(pdom, decomp%p)
+              nres = Min(ndom, decomp%n)
+              soil1(j)%mn(1)%no3 = Max(0., soil1(j)%mn(1)%no3 - (ndom - nres))
+              soil1(j)%hs(1)%c = soil1(j)%hs(1)%c + jdom
+              soil1(j)%hs(1)%n = soil1(j)%hs(1)%n + ndom
+              soil1(j)%hs(1)%p = soil1(j)%hs(1)%p + pdom
+              soil1(j)%hs(1)%m = soil1(j)%hs(1)%m + jdom * decomp%m / decomp%c
+              rsd_to_soil%m = Max(0., decomp%m - jdom * decomp%m / decomp%c)
+              rsd_to_soil%c = Max(0., decomp%c - jdom)
+              rsd_to_soil%n = decomp%n - nres
+              rsd_to_soil%p = decomp%p - pdom
+              jused = jused + jdom
+            end if
+            rsd_to_soil%c = rsd_to_soil%c * (1. - surf_resp_frac)
+            rsd_to_soil%m = rsd_to_soil%m * (1. - surf_resp_frac)
+            if (soil_rsd_decay == 1 .and. allocated(res_part_fracs)) then
+              !! jrc20261130a: material decomposed at the surface is already broken down -> straight to layer-1
+              !! metabolic/structural litter (CENTURY lignin/N split), not back into the buried-residue pool,
+              !! which would decay and respire it a second time
+              rsd_to_soil%c = rsd_to_soil%c * (1. - abg_resp_frac)   !! jrc20261204a (soil_rsd_decay 1 path)
+              rsd_to_soil%m = rsd_to_soil%m * (1. - abg_resp_frac)
+              clg_s = res_part_fracs(idp)%lig_frac_abg
+              rln_s = clg_s * rsd_to_soil%m / (rsd_to_soil%n + 1.e-5)
+              lmf_s = Max(0.01, Min(0.7, 0.85 - 0.018 * rln_s))
+              lsf_s = 1. - lmf_s
+              rlr_s = Min(Min(0.8, clg_s), lsf_s)
+              soil1(j)%meta(1) = soil1(j)%meta(1) + lmf_s * rsd_to_soil
+              soil1(j)%str(1)  = soil1(j)%str(1)  + lsf_s * rsd_to_soil
+              soil1(j)%lig(1)  = soil1(j)%lig(1)  + rlr_s * rsd_to_soil
+              soil1(j)%nonlig(1)%c = soil1(j)%nonlig(1)%c + (lsf_s - rlr_s) * rsd_to_soil%c
+            else
+              soil1(j)%pl(ipl)%rsd(1)%abg = soil1(j)%pl(ipl)%rsd(1)%abg + rsd_to_soil
+            end if
+            call pbal_add (j, 1, pb_srsd_in, decomp%p)
+            call nbal_add (j, 1, nb_srsd_in, decomp%n)
 
             !! flush the surface residue pool to zero once it drifts below 1.e-10.
             !! abg_rsd is decremented by `decomp` every day, so without this it decays

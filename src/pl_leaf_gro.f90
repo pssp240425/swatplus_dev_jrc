@@ -64,6 +64,7 @@
       use carbon_module
       use organic_mineral_mass_module
       
+      use plant_opts_module, only : lai_reg_stress
       implicit none 
       
       integer :: j = 0          !none               |HRU number
@@ -139,7 +140,14 @@
             
             if (pcom(j)%plg(ipl)%lai > laimax) pcom(j)%plg(ipl)%lai = laimax
             !! only apply water stress to lai            
-            deltalai = ff * laimax * (1.0 - Exp(5.0 * (pcom(j)%plg(ipl)%lai - laimax))) * Sqrt(pcom(j)%plstr(ipl)%strsw)
+            !! leaf expansion stress: water only (default) or, with lai_reg_stress (plant.bsn),
+            !! the SWAT2012 form using reg = min(water, temperature, N, P, aeration) so that
+            !! leaf area cannot run ahead of a nutrient- or cold-limited plant
+            if (lai_reg_stress) then
+              deltalai = ff * laimax * (1.0 - Exp(5.0 * (pcom(j)%plg(ipl)%lai - laimax))) * Sqrt(pcom(j)%plstr(ipl)%reg)
+            else
+              deltalai = ff * laimax * (1.0 - Exp(5.0 * (pcom(j)%plg(ipl)%lai - laimax))) * Sqrt(pcom(j)%plstr(ipl)%strsw)
+            end if
             !! adjust lai increment for plant competition
             sumlaiht = 0.
             do jpl = 1, pcom(j)%npl

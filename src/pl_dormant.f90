@@ -8,6 +8,9 @@
       use plant_data_module
       use organic_mineral_mass_module
       use hru_module, only : hru, dormhr, ipl, ihru
+      use plant_opts_module, only : nodorm_for
+      use peren_herb_module
+      use carbon_module
       use plant_module
 
       implicit none
@@ -33,16 +36,23 @@
           pcom(j)%plcur(ipl)%idorm = "y"
           !! add dead stem mass to residue pool
           rto = 0. !***jga  pldb(idp)%bm_dieoff
+          !! jrc-peren: herbaceous perennials lose dorm_dieoff (or bm_dieoff) of leaf+stem at dormancy
+          if (peren_crop(idp)) rto = peren_dieoff(idp)
           stem_drop = rto * pl_mass(j)%stem(ipl)
           !! lower lai by same ratio
           lai_init = pcom(j)%plg(ipl)%lai
-          pcom(j)%plg(ipl)%lai = rto * lai_init
+          if (peren_crop(idp)) then
+            pcom(j)%plg(ipl)%lai = (1. - rto) * lai_init   !! jrc-peren: keep the living fraction
+          else
+            pcom(j)%plg(ipl)%lai = rto * lai_init
+          end if
           !! compute leaf biomass drop
           leaf_drop%m = rto * pl_mass(j)%leaf(ipl)%m
           leaf_drop%n = leaf_drop%m * pcom(j)%plm(ipl)%n_fr
           leaf_drop%n = max (0., leaf_drop%n)
           leaf_drop%p = leaf_drop%m * pcom(j)%plm(ipl)%p_fr
           leaf_drop%p = max (0., leaf_drop%p)
+          leaf_drop%c = rto * pl_mass(j)%leaf(ipl)%c   !! jrc-peren: carbon was left stale
           !! add all seed/fruit mass to residue pool
           seed_drop = pl_mass(j)%seed(ipl)
           abgr_drop = stem_drop + leaf_drop + seed_drop
@@ -59,6 +69,10 @@
           
           pl_mass(j)%abg_rsd(ipl) = pl_mass(j)%abg_rsd(ipl) + abgr_drop
           pl_mass(j)%abg_rsd_tot = pl_mass(j)%abg_rsd_tot + abgr_drop
+          if (peren_crop(idp)) then   !! jrc-peren: C diagnostics
+            hrc_d(j)%plant_surf_c = hrc_d(j)%plant_surf_c + abgr_drop%c
+            hpc_d(j)%drop_c = hpc_d(j)%drop_c + abgr_drop%c
+          end if
           
           pcom(j)%plcur(ipl)%idorm = "y"
           pcom(j)%plcur(ipl)%phuacc = 0.
@@ -66,7 +80,7 @@
         end if   ! beginning of dormancy for perennial
 
         !! beginning of cool season annual dormant period
-        if (pldb(idp)%typ == "cold_annual") then
+        if (pldb(idp)%typ == "cold_annual" .and. .not. nodorm_for(pldb(idp)%plantnm)) then
           if (pcom(j)%plcur(ipl)%phuacc < 0.75) then
             pcom(j)%plcur(ipl)%idorm = "y"
             pcom(j)%plstr(ipl)%strsw = 1.

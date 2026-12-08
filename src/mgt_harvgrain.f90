@@ -21,6 +21,7 @@
       use constituent_mass_module
       use output_ls_pesticide_module
       
+      use p_balance_module, only : met_add, mt_harv
       implicit none
  
       integer :: j = 0                  !none           |HRU number
@@ -49,12 +50,20 @@
       
       !! apply pest stress to harvest index - mass lost due to pests - don't add to residue
       pl_yield = (1. - pcom(j)%plcur(ipl)%pest_stress) * pl_yield
+      call met_add (j, mt_harv, pl_yield%m)
       !! add plant carbon for printing
       hpc_d(j)%harv_abgr_c = hpc_d(j)%harv_abgr_c + pl_yield%c
       
       !! add seed mass from harveff to slow humus pool of soil - to preserve balances
       harveff1 = 1. - harveff
-      soil1(j)%hact(1) = harveff1 * pl_mass(j)%seed(ipl) + soil1(j)%hact(1)
+      !! CENTURY: hact is not part of the CENTURY pools (never decomposed, eroded or reported),
+      !! so grain left in the field goes to this crop's surface residue instead
+      if (bsn_cc%cswat == 2) then
+        pl_mass(j)%abg_rsd(ipl) = pl_mass(j)%abg_rsd(ipl) + harveff1 * pl_mass(j)%seed(ipl)
+        pl_mass(j)%abg_rsd_tot = pl_mass(j)%abg_rsd_tot + harveff1 * pl_mass(j)%seed(ipl)
+      else
+        soil1(j)%hact(1) = harveff1 * pl_mass(j)%seed(ipl) + soil1(j)%hact(1)
+      end if
       
       !! zero seed mass
       pl_mass(j)%seed(ipl) = plt_mass_z

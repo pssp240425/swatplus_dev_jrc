@@ -23,6 +23,7 @@
       use constituent_mass_module
       use output_ls_pesticide_module
       
+      use p_balance_module, only : met_add, mt_harv
       implicit none
       
       external :: pl_rootfr
@@ -59,6 +60,7 @@
       
       !! apply pest stress to harvest index - mass lost due to pests - don't add to residue
       pl_yield = (1. - pcom(j)%plcur(ipl)%pest_stress) * pl_yield
+      call met_add (j, mt_harv, pl_yield%m)
       
       !! adjust foliar and internal pesticide for tuber removal
       do k = 1, cs_db%num_pests

@@ -34,6 +34,8 @@
       use plant_module
       use tillage_data_module
       
+      use p_balance_module, only : pbal_mix_begin, pbal_mix_end
+      use hydro_opts_module, only : cn_dyn_till
       implicit none
       
       external :: mgt_tillfactor
@@ -62,6 +64,7 @@
       real :: mix_bd
       logical :: bio_mix_event
 
+       call pbal_mix_begin (jj)     !! P balance: book redistribution as till_mix
       mix_mn = mnz
       mix_mp = mpz
       mix_org%tot = orgz
@@ -107,6 +110,7 @@
         bio_mix_event = .false.
         emix = tilldb(idtill)%effmix
         dtil = tilldb(idtill)%deptil
+        call cn_dyn_till(jj, emix)    !! jrc20261202a dynamic CN
         tillage_days(jj) = 0
         tillage_depth(jj) = dtil
         tillage_switch(jj) = 1
@@ -243,5 +247,6 @@
         deallocate (mix_org%rsd)  
     
     end if
+      call pbal_mix_end (jj)
     return
     end subroutine mgt_newtillmix_cswat0

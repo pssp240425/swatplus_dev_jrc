@@ -17,6 +17,11 @@
       use hru_module, only : ihru, fertn, fertp, fertnh3, fertno3, fertorgn, fertorgp, fertp,  &
         fertsolp  
 
+      use p_balance_module, only : pbal_add, pb_fert_min, pb_fert_org
+      use p_balance_module, only : nbal_add, nb_fert_min, nb_fert_org
+      use n_opts_module, only : fert_layer_fracs
+      use carbon_module, only : org_to_hs
+      use n_opts_module, only : nh4_tag_add, k2_fert_factor
       implicit none 
       
       real :: rtof             !none          |weighting factor used to partition the 
@@ -27,7 +32,10 @@
       integer, intent (in) :: ifrt        !              |fertilizer type from fert data base
       integer, intent (in) :: fertop      !              |fertilizer operation type
       real, intent (in) :: frt_kg         !kg/ha         |total mass of fertilizer applied
+      real :: hs_fr = 0.5                 !fraction      |organic matter sent directly to slow humus (CENTURY)
       real :: fr_ly = 0.                  !fraction      |fraction of fertilizer applied to layer
+      real, dimension(100) :: fr_lys = 0. !fraction      |fraction of fertilizer applied to each layer
+      integer :: nl_fert = 2              !none          |deepest layer receiving fertilizer
       real :: c_n_rto                     !              |carbon nitrogen ratio
       real :: meta_fr                     !              |fraction of metabolic applied to layer
       real :: pool_fr                     !              |fraction of structural or lignin applied to layer
@@ -69,13 +77,12 @@
         end if
       end if
       
-      !! add fertilizer to first and/or second layer
-      do l = 1, 2
-        if (l == 1) then
-          fr_ly = chemapp_db(fertop)%surf_frac
-        else
-          fr_ly = 1. - chemapp_db(fertop)%surf_frac                     
-        endif
+      !! add fertilizer to layer 1 (surf_frac) and the layers below (fert_layer_fracs: layer 2
+      !! by default; spread to inject_dep / fert_inc_dep when fert_inc_dep > 0, nitrogen.bsn)
+      call fert_layer_fracs (j, chemapp_db(fertop)%surf_frac, chemapp_db(fertop)%inject_dep, fr_lys, nl_fert)
+      do l = 1, nl_fert
+        fr_ly = fr_lys(l)
+        if (fr_ly <= 0.) cycle
 
         !! add mineral n and p for all methods
         soil1(j)%mn(l)%no3 = soil1(j)%mn(l)%no3 + fr_ly * frt_kg *          &
@@ -85,17 +92,15 @@
         soil1(j)%mp(l)%lab = soil1(j)%mp(l)%lab + fr_ly * frt_kg *          & 
                        fertdb(ifrt)%fminp
 
-        !! add total organic n and p for all methods
-        soil1(j)%tot(l)%n = soil1(j)%tot(l)%n + rtof * fr_ly * frt_kg *     &
-                       fertdb(ifrt)%forgn
-        soil1(j)%tot(l)%p = soil1(j)%tot(l)%p + rtof * fr_ly * frt_kg *     &
-                       fertdb(ifrt)%forgp
+        !! static carbon: rtof share of organic N and P to the (diagnostic) total pool
+        if (bsn_cc%cswat /= 2) then
+          soil1(j)%tot(l)%n = soil1(j)%tot(l)%n + rtof * fr_ly * frt_kg *     &
+                         fertdb(ifrt)%forgn
+          soil1(j)%tot(l)%p = soil1(j)%tot(l)%p + rtof * fr_ly * frt_kg *     &
+                         fertdb(ifrt)%forgp
+        end if
 
-        !! for stable carbon - add n and p to active humus pool
-        !! NOTE: cswat==0 branch only; the abg/blg split is not used here (no CENTURY lignin
-        !! partitioning on this path), so incorporated manure N/P is placed in abg purely for
-        !! type-correctness. Origin is immaterial to cswat==0 results. Revisit if manure ever
-        !! needs an origin under the CENTURY path (cswat==2).
+        !! for stable carbon - rtof to fresh residue, (1-rtof) to humus
         if (bsn_cc%cswat == 0) then
           soil1(j)%pl(1)%rsd(l)%abg%n = soil1(j)%pl(1)%rsd(l)%abg%n + rtof * fr_ly *            &
                        frt_kg * fertdb(ifrt)%forgn
@@ -103,36 +108,37 @@
                        fertdb(ifrt)%forgp
           soil1(j)%hact(l)%n = soil1(j)%hact(l)%n + (1. - rtof) * fr_ly *               &
                        frt_kg * fertdb(ifrt)%forgn
-          soil1(j)%hact(l)%p = soil1(j)%hsta(l)%p + (1. - rtof) * fr_ly * frt_kg *      &
+          !! D1 fix: was "hact(l)%p = hsta(l)%p + ...", which overwrote the active pool.
+          !! hsta is the humus P pool that mineralizes and erodes in the static model.
+          soil1(j)%hsta(l)%p = soil1(j)%hsta(l)%p + (1. - rtof) * fr_ly * frt_kg *      &
                        fertdb(ifrt)%forgp
         end if
         
-        !! for SWAT-C add to slow humus pool and fresh residue pools
+        !! CENTURY: organic fertilizer is added ONCE - (1-rtof) to slow humus and rtof to
+        !! litter split metabolic / structural. Previously (1-rtof) went to hs AND again to
+        !! meta + str (about 2x the organic N and P), and the rtof share went only to tot.
         if ((bsn_cc%cswat == 2 ) .and. organic_flag) then
-          
-          !! add 1-rtof to slow humus pool
-          pool_fr = (1. - rtof) * fr_ly
-          soil1(j)%tot(l) = soil1(j)%tot(l) + pool_fr * org_frt
+          hs_fr = 1. - rtof
+          if (org_to_hs >= 0.) hs_fr = org_to_hs
+          pool_fr = hs_fr * fr_ly
           soil1(j)%hs(l) = soil1(j)%hs(l) + pool_fr * org_frt
-        
-          !! add rtof to fresh residue pools
-          !! add metabolic manure pool
-          pool_fr = (1. - rtof) * meta_fr * fr_ly
+          pool_fr = (1. - hs_fr) * meta_fr * fr_ly
           soil1(j)%meta(l) = soil1(j)%meta(l) + pool_fr * org_frt
-           
-          !! add structural manure pool
-          pool_fr = (1. - rtof) * (1. - meta_fr) * fr_ly
+          pool_fr = (1. - hs_fr) * (1. - meta_fr) * fr_ly
           soil1(j)%str(l) = soil1(j)%str(l) + pool_fr * org_frt
-          
-          !! add lignin manure pool
           soil1(j)%lig(l) = soil1(j)%lig(l) + 0.175 * pool_fr * org_frt
-          !! add nonlignin structural C (str%c = nonlig%c + lig%c is reconstituted
-          !! in cbn_zhang2; without this ~82.5% of the fertilizer structural C is lost)
+          !! nonlignin structural C (str%c = nonlig%c + lig%c is reconstituted in cbn_zhang2)
           soil1(j)%nonlig(l)%c = soil1(j)%nonlig(l)%c + (1. - 0.175) * pool_fr * org_frt%c
-          
-          !! total residue pool is metabolic + structural
-          ! soil1(j)%rsd(l) = soil1(j)%meta(l) + soil1(j)%str(l)
-          
+          soil1(j)%tot(l) = soil1(j)%str(l) + soil1(j)%meta(l) + soil1(j)%hs(l) +           &
+                            soil1(j)%hp(l) + soil1(j)%microb(l)
+        end if
+
+        call pbal_add (j, l, pb_fert_min, fr_ly * frt_kg * fertdb(ifrt)%fminp)
+        call nbal_add (j, l, nb_fert_min, fr_ly * frt_kg * fertdb(ifrt)%fminn)
+        call nh4_tag_add (j, l, fr_ly * frt_kg * fertdb(ifrt)%fminn * fertdb(ifrt)%fnh3n, k2_fert_factor (fertdb(ifrt)%fertnm))
+        if (bsn_cc%cswat == 0 .or. organic_flag) call nbal_add (j, l, nb_fert_org, fr_ly * frt_kg * fertdb(ifrt)%forgn)
+        if (bsn_cc%cswat == 0 .or. organic_flag) then
+          call pbal_add (j, l, pb_fert_org, fr_ly * frt_kg * fertdb(ifrt)%forgp)
         end if
         
       end do 

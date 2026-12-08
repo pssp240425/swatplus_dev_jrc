@@ -1,0 +1,43 @@
+--- /private/tmp/claude-501/-Users-jackcarlson-Desktop-SWAT-Metrics/ada4cbc1-e3f7-4e00-a461-25b6fe62a7cb/scratchpad/hydro_opts_module.02c.f90	2026-12-02 21:11:45
++++ hydro_opts_module.f90	2026-12-02 21:11:51
+@@ -6,6 +6,7 @@
+ !!    Each day the effective CN2 is
+ !!        cn2_eff = cn2_base - cn_res * cov - cn_rough * rough - cn_cons * cons        (bounded 35-98)
+ !!      cov   = 1 - exp(-cov_k * surface residue Mg/ha)                    residue cover fraction (Gregory 1982 form)
++!!              jrc20261202d: residue + cov_live * living above-ground biomass (Mg/ha); cov_live 0 (default) = 02c
+ !!      rough = tillage roughness, set to max(rough, effmix) at each tillage pass and decayed by rain:
+ !!              rough = rough * exp(-precip_eff / rough_p)                 (RUSLE2-style roughness decay)
+ !!      cons  = undisturbed-surface (macropore/aggregate) status, cut to cons * (1 - effmix) at tillage and
+@@ -47,6 +48,7 @@
+       integer :: dyn_cn = 0           !! 1 = dynamic curve number on
+       real :: cn_res = 6.             !! CN points at full residue cover
+       real :: cov_k = 0.5             !! ha/Mg, residue mass -> cover coefficient
++      real :: cov_live = 0.           !! weight of living above-ground biomass in the cover mass (0 = residue only)
+       real :: cn_rough = 3.           !! CN points at full tillage roughness
+       real :: rough_p = 60.           !! mm effective rain for roughness to decay by 1/e
+       real :: cn_cons = 4.            !! CN points for a fully undisturbed (long no-till) surface
+@@ -119,6 +121,7 @@
+           case ("dyn_cn");   if (x == 0. .or. x == 1.) dyn_cn = nint(x)
+           case ("cn_res");   if (x >= 0. .and. x <= 40.) cn_res = x
+           case ("cov_k");    if (x > 0.) cov_k = x
++          case ("cov_live"); if (x >= 0. .and. x <= 2.) cov_live = x
+           case ("cn_rough"); if (x >= 0. .and. x <= 40.) cn_rough = x
+           case ("rough_p");  if (x > 0.) rough_p = x
+           case ("cn_cons");  if (x >= 0. .and. x <= 40.) cn_cons = x
+@@ -133,6 +136,7 @@
+       end if
+       write (9001,'(a,i2,6(a,f7.3))') " hydro opts: dyn_cn ", dyn_cn, "  cn_res ", cn_res, "  cov_k ", cov_k, &
+            "  cn_rough ", cn_rough, "  rough_p ", rough_p, "  cn_cons ", cn_cons, "  cons_tau ", cons_tau
++      if (cov_live > 0.) write (9001,'(a,f7.3)') " hydro opts cov_live (living biomass weight in cover): ", cov_live
+       write (9001,'(a,i2)') " hydro opts texture basis (0 clay, 1 silt+clay): ", tex_basis
+       write (9001,'(a,8f7.3,a,2f7.1,a,2f6.1,a,f6.0)') " hydro opts texture (sand, clay; <0 = input): esco/epco/perco/cn3_swf ", &
+            esco_tx, epco_tx, perco_tx, swf_tx, "  esd_mm ", esd_tx, "  clay_range ", clay_lo, clay_hi, "  tex_depth ", tex_depth
+@@ -254,7 +258,7 @@
+       if (dyn_cn /= 1) return
+       if (.not. allocated(cn2_base)) call cn_dyn_alloc
+       if (abs(cn2(j) - cn_last(j)) > 1.e-4) cn2_base(j) = cn2(j)    !! first day, cnup or decision-table change
+-      cov = 1. - exp(-cov_k * max(0., pl_mass(j)%abg_rsd_tot%m) / 1000.)
++      cov = 1. - exp(-cov_k * max(0., pl_mass(j)%abg_rsd_tot%m + cov_live * pl_mass(j)%ab_gr_com%m) / 1000.)
+       f = 1.
+       if (allocated(till_f)) f = till_f(j)
+       fc = 1.; fo = 1.; fr = 1.; fb = 1.

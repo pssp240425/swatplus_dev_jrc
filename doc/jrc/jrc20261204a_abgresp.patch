@@ -1,0 +1,91 @@
+--- ../../carbon_module.f90.03b	2026-12-04 20:50:08
++++ carbon_module.f90	2026-12-04 20:50:08
+@@ -46,6 +46,8 @@
+       integer :: soil_rsd_decay = 0   !! 1 = buried residue decays at a rate (plnt_decomp x C:N/C:P x temp/water) instead of
+                                       !!     moving to litter in full each day; 0 = as before
+       integer :: mix_fix = 0          !! jrc20261130c: 1 = mass-conserving residue mixing in tillage and biomix
++      real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
++                                      !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
+       real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)
+       real :: man_c_applied = 0.      !! jrc20261129d: organic C added by the last pl_manure call(s) (kg C/ha), for reporting
+       integer :: lyr_sorb = 0         !! jrc20261129c: 1 = microbial-C leaching in layers 2..n uses the layer-1 sorption (Kd) term
+--- ../../carbon_init_read.f90.03b	2026-12-04 20:50:08
++++ carbon_init_read.f90	2026-12-04 20:50:08
+@@ -5,7 +5,7 @@
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
+-        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix
++        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -98,6 +98,8 @@
+             read (line(15:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) soil_rsd_decay = isorb
+           else if (line(1:7) == "mix_fix") then
+             read (line(8:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) mix_fix = isorb
++          else if (line(1:13) == "abg_resp_frac") then
++            read (line(14:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) abg_resp_frac = srf
+           else if (line(1:14) == "soil_resp_frac") then
+             read (line(15:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) soil_resp_frac = srf
+           end if
+@@ -107,5 +109,6 @@
+       end if
+       write (9001,'(a,i2,a,i2,a,f6.3,a,i2)') " carbon opts: abco2_file ", abco2_file, "  soil_rsd_decay ", soil_rsd_decay, &
+            "  soil_resp_frac ", soil_resp_frac, "  mix_fix ", mix_fix
++      write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
+       return
+       end subroutine carbon_init_read
+--- ../../cbn_rsd_transfer.f90.03b	2026-12-04 20:50:08
++++ cbn_rsd_transfer.f90	2026-12-04 20:50:08
+@@ -38,7 +38,7 @@
+       use plant_data_module
+       use output_landscape_module, only : hnb_d
+       use carbon_module, only : soil_rsd_decay, soil_resp_frac, cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_lig_k, &
+-        surf_lig_ref, hsc_d
++        surf_lig_ref, hsc_d, abg_resp_frac
+       
+       implicit none 
+ 
+@@ -82,6 +82,10 @@
+             soil1(j)%rsd_tot(k) = soil1(j)%rsd_tot(k) - sum_origin(transfer)
+             soil1(j)%pl(ipl)%rsd(k) = rsd_originz
+ 
++            if (abg_resp_frac > 0.) then   !! jrc20261204a
++              hsc_d(j)%rsp_c = hsc_d(j)%rsp_c + abg_resp_frac * transfer%abg%c
++              transfer%abg%c = transfer%abg%c * (1. - abg_resp_frac); transfer%abg%m = transfer%abg%m * (1. - abg_resp_frac)
++            end if
+             call partition_rsd (transfer%abg, res_part_fracs(idp)%lig_frac_abg)
+             call partition_rsd (transfer%blg, res_part_fracs(idp)%lig_frac_blg)
+             else
+@@ -106,6 +110,10 @@
+             hsc_d(j)%rsp_c = hsc_d(j)%rsp_c + resp_c
+             dec%abg%c = dec%abg%c * (1. - soil_resp_frac); dec%abg%m = dec%abg%m * (1. - soil_resp_frac)
+             dec%blg%c = dec%blg%c * (1. - soil_resp_frac); dec%blg%m = dec%blg%m * (1. - soil_resp_frac)
++            if (abg_resp_frac > 0.) then   !! jrc20261204a
++              hsc_d(j)%rsp_c = hsc_d(j)%rsp_c + abg_resp_frac * dec%abg%c
++              dec%abg%c = dec%abg%c * (1. - abg_resp_frac); dec%abg%m = dec%abg%m * (1. - abg_resp_frac)
++            end if
+             call partition_rsd (dec%abg, res_part_fracs(idp)%lig_frac_abg)
+             call partition_rsd (dec%blg, res_part_fracs(idp)%lig_frac_blg)
+             end if
+--- ../../cbn_surfrsd_decomp.f90.03b	2026-12-04 20:50:08
++++ cbn_surfrsd_decomp.f90	2026-12-04 20:50:16
+@@ -36,7 +36,7 @@
+       use soil_module
+       use plant_module
+       use plant_data_module
+-      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay
++      use carbon_module, only : cnr_cap, cnr_ref, cpr_cap, cpr_ref, surf_resp_frac, surf_lig_k, surf_lig_ref, soil_rsd_decay, abg_resp_frac
+       use output_landscape_module, only : hnb_d
+       
+       use p_balance_module, only : pbal_add, pb_srsd_in
+@@ -137,6 +137,8 @@
+               !! jrc20261130a: material decomposed at the surface is already broken down -> straight to layer-1
+               !! metabolic/structural litter (CENTURY lignin/N split), not back into the buried-residue pool,
+               !! which would decay and respire it a second time
++              rsd_to_soil%c = rsd_to_soil%c * (1. - abg_resp_frac)   !! jrc20261204a (soil_rsd_decay 1 path)
++              rsd_to_soil%m = rsd_to_soil%m * (1. - abg_resp_frac)
+               clg_s = res_part_fracs(idp)%lig_frac_abg
+               rln_s = clg_s * rsd_to_soil%m / (rsd_to_soil%n + 1.e-5)
+               lmf_s = Max(0.01, Min(0.7, 0.85 - 0.018 * rln_s))

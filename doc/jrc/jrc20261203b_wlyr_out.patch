@@ -1,0 +1,64 @@
+--- hydro_opts_module.03a.f90	2026-12-03 11:17:40
++++ swatplus-main/src/hydro_opts_module.f90	2026-12-03 11:17:40
+@@ -58,6 +58,8 @@
+       real :: cn_cons = 4.            !! CN points for a fully undisturbed (long no-till) surface
+       real :: cons_tau = 3.           !! yr, rebuild time constant of the undisturbed-surface status
+       real :: cn_lag = 0.             !! days, first-order lag on the CN2 target (0 = off)
++      integer :: wlyr_out = 0         !! jrc20261203b: 1 = daily per-layer soil water and root uptake (hru_wlyr_day.txt)
++      integer :: wlyr_unit = 0
+ 
+       real, dimension (:), allocatable :: cn2_base, cn_last, rough_st, cons_st, cn_sm
+ 
+@@ -132,6 +134,7 @@
+           case ("cn_cons");  if (x >= 0. .and. x <= 40.) cn_cons = x
+           case ("cons_tau"); if (x > 0.) cons_tau = x
+           case ("cn_lag");   if (x >= 0. .and. x <= 365.) cn_lag = x
++          case ("wlyr_out"); wlyr_out = nint(x)
+           case ("tex_depth"); if (x > 0.) tex_depth = x
+           case ("tex_basis"); if (x == 0. .or. x == 1.) tex_basis = nint(x)
+           case ("cn_b");     if (x >= -20. .and. x <= 20.) cn_b = x
+@@ -286,4 +289,26 @@
+       cons_st(j) = cons_st(j) + (1. - cons_st(j)) * (1. - exp(-1. / (365. * cons_tau)))
+       end subroutine cn_dyn_day
+ 
++      subroutine wlyr_write (j)
++      !! jrc20261203b diagnostic: daily soil water above wilting point (st, mm) and root uptake (mm, all plants)
++      !! for every layer, written after plant growth (hru_control). Layer bottoms (mm) in the header.
++      use soil_module
++      use plant_module
++      use time_module
++      integer, intent (in) :: j
++      integer :: k, ipl
++      real :: up(soil(j)%nly)
++      if (wlyr_unit == 0) then
++        open (newunit=wlyr_unit, file="hru_wlyr_day.txt", recl=8000)
++        write (wlyr_unit,'(a,50f9.1)') "layer_bottom_mm ", (soil(j)%phys(k)%d, k = 1, soil(j)%nly)
++        write (wlyr_unit,'(a,50f9.2)') "fc_mm           ", (soil(j)%phys(k)%fc, k = 1, soil(j)%nly)
++        write (wlyr_unit,'(a)') "yr day hru st(1..nly) uptake(1..nly)"
++      end if
++      up = 0.
++      do ipl = 1, pcom(j)%npl
++        if (allocated(pcom(j)%plcur(ipl)%uptake)) up = up + pcom(j)%plcur(ipl)%uptake(1:soil(j)%nly)
++      end do
++      write (wlyr_unit,'(i5,i4,i6,100f9.3)') time%yrc, time%day, j, (soil(j)%phys(k)%st, k = 1, soil(j)%nly), up
++      end subroutine wlyr_write
++
+       end module hydro_opts_module
+--- hru_control.03a.f90	2026-12-03 11:17:40
++++ swatplus-main/src/hru_control.f90	2026-12-03 11:17:40
+@@ -30,6 +30,7 @@
+       use output_landscape_module
+       use output_ls_pesticide_module
+       use time_module
++      use hydro_opts_module, only : wlyr_out, wlyr_write
+       use conditional_module
+       use constituent_mass_module
+       use water_body_module
+@@ -457,6 +458,7 @@
+         
+         !! compute plant biomass, leaf, root and seed growth
+         call pl_grow
++        if (wlyr_out == 1) call wlyr_write (j)     !! jrc20261203b diagnostic
+ 
+         !! reset harvested biomass and number of harvests for yearly yield output
+         if (time%end_yr == 1) then

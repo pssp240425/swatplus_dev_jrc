@@ -8,6 +8,7 @@
       use landuse_data_module
       use erosion_module
       use output_path_module
+      use hydro_opts_module, only : hydro_tex_init, till_soil_init
       
       implicit none
       
@@ -37,6 +38,8 @@
         end do
         
         call soils_init
+        call hydro_tex_init     !! jrc20261202b: water parameters by topsoil texture (no-op unless set)
+        call till_soil_init     !! jrc20261202c: soil factor on dynamic-CN tillage terms (no-op unless set)
         call structure_init
         call plant_all_init
         call cn2_init_all

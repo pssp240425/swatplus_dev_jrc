@@ -15,6 +15,7 @@
       use soil_module
       use output_landscape_module, only : hnb_d
       
+      use p_balance_module, only : pbal_add, pb_lab_act, pb_act_sta
       implicit none
 
       real, parameter :: bk = 0.01      !              |was .0006
@@ -56,6 +57,8 @@
 
         hnb_d(j)%lab_min_p = hnb_d(j)%lab_min_p + rmp1
         hnb_d(j)%act_sta_p = hnb_d(j)%act_sta_p + roc
+        call pbal_add (j, l, pb_lab_act, rmp1)
+        call pbal_add (j, l, pb_act_sta, roc)
       end do
 
       return

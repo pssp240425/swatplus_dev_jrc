@@ -30,6 +30,7 @@
       use manure_allocation_module
       use water_allocation_module
 
+      use n_opts_module, only : cur_inject_dep
       implicit none
       
       external :: cn2_init, cs_fert, curno, hru_fr_change, hru_lum_init, mgt_harvbiomass, mgt_harvgrain, &
@@ -384,6 +385,7 @@
               frt_kg = d_tbl%act(iac)%const           !amount applied in kg/ha
               ifertop = d_tbl%act_app(iac)            !surface application fraction from chem app data base
 
+              cur_inject_dep = chemapp_db(ifertop)%inject_dep
               call pl_manure (ifrt, frt_kg, chemapp_db(ifertop)%surf_frac)
               call salt_fert(j,ifrt,frt_kg,ifertop) !rtb salt 
               call cs_fert(j,ifrt,frt_kg,ifertop) !rtb cs
@@ -515,6 +517,7 @@
                 if (d_tbl%act(iac)%option == pcomdb(icom)%pl(ipl)%cpnm .or. d_tbl%act(iac)%option == "all") then
                   
                 !check minimum biomass for harvest
+                pl_yield = orgz   !! jrc-harvfix: clear stale yield from a previous harvest
                 if (biomass > harvop_db(iharvop)%bm_min) then
                 !harvest specific type
                 select case (harvop_db(iharvop)%typ)
@@ -631,6 +634,7 @@
                 if (d_tbl%act(iac)%option == pcomdb(icom)%pl(ipl)%cpnm .or. d_tbl%act(iac)%option == "all") then
                   
                 !check minimum biomass for harvest
+                pl_yield = orgz   !! jrc-harvfix: clear stale yield from a previous harvest
                 if (biomass > harvop_db(iharvop)%bm_min) then
                 !harvest specific type
                 select case (harvop_db(iharvop)%typ)

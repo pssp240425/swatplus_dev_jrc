@@ -15,6 +15,7 @@
       use soil_module
       use time_module
       
+      use p_balance_module, only : pbal_add, pb_lab_act, pb_act_sta
       implicit none      
 
       integer :: j = 0                  !none          |HRU number
@@ -105,7 +106,7 @@
         end if
 
         if (rmp1 < 0.) then !! Net movement from Active to Soluble      
-          rmp1 = Min(rmp1, soil1(j)%mp(l)%act)  
+          rmp1 = Max(rmp1, -soil1(j)%mp(l)%act)  !! D9 fix: cap release at active P (was Min, a no-op)
           !! Calculate Dynamic Coefficant
           base = (-1.08 * psp) + 0.79
           varc = base * (exp (-0.29))
@@ -165,6 +166,8 @@
     
     hnb_d(j)%lab_min_p = hnb_d(j)%lab_min_p + rmp1
     hnb_d(j)%act_sta_p = hnb_d(j)%act_sta_p + roc
+    call pbal_add (j, l, pb_lab_act, rmp1)
+    call pbal_add (j, l, pb_act_sta, roc)
 
       end do
       return

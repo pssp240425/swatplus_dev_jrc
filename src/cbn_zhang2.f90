@@ -7,6 +7,9 @@
         use carbon_module
         use output_landscape_module
         use tillage_data_module
+        use n_opts_module, only : denit_opt, dc_denit, pw_denit, n2o_den_ratio, n2o_den_opt
+        use p_balance_module, only : pbal_add, pb_mineral, pb_immob, nbal_add, nb_denit, nb_mineral, nb_immob, &
+                                     nbal_add_prof, np_n2o, np_n2o_tot
         
         implicit none
       
@@ -123,6 +126,8 @@
        integer :: cf_lyr         !                     |which layer of coefs to use in carbon_coef.cbn
        real :: soil_lyr_thickness !mm
        real :: sol_mass = 0.     !                     |
+       real :: cs_lit = 0.   !! jrc20261205a combined factor for litter + microbes (no till_eff when till_pools = 1)
+      real :: fsat = 1., csat = 0., excs = 0., excb = 0.   !! jrc20261204b saturating humification
        real :: sol_min_n = 0.    !                     |
        real :: fc = 0.           !mm H2O               |amount of water available to plants in soil layer at field capacity (fc - wp),Index:(layer,HRU)
        real :: wc = 0.           !none                 |scaling factor for soil water impact on daily
@@ -169,6 +174,12 @@
        real :: cpn5 = 0.         !                     |
        real :: wmin = 0.         !                     |
        real :: trnn = 0.         !                     |
+       real :: wdn_lyr = 0.      !kg N/ha              |denitrification in the layer today (all options)
+       integer :: n2o_meth = 0   !none                 |N2O partition method in use
+       real :: resp_dn = 0.      !kg C/ha              |respiration in layer today (DayCent denit)
+       real :: n2o_dn = 0.       !kg N/ha              |N2O part of DayCent denitrification
+       real :: sut_dn = 0.       !none                 |water factor used for the denitrification trigger
+       real :: cbn_dn = 0.       !                     |organic C term in the denitrification rate
        real :: wdn = 0.          !kg N/ha              |amount of nitrogen lost from nitrate pool in
        real :: deltawn = 0.      !                     |
        real :: deltabmc = 0.     !                     |
@@ -191,10 +202,31 @@
        real :: sum5 = 0.         !                     |
        real :: reduc = 0.        !none                 |fraction of water uptake by plants achieved
        real :: rnmn = 0.         !                     |
-       real :: hmp_rate = 0.     !                     |
-       real :: hmp = 0.          !kg P/ha              |amount of phosphorus moving from the organic
-       real :: decr = 0.         !                     |
-       real :: rmp = 0.          !kg P/ha              |amount of phosphorus moving from fresh organic
+       !! ---- CENTURY phosphorus (P moves with every C transfer; see p_parm_read) ----
+       real :: lsptp = 0.        !kg P/ha              |potential P release from structural litter
+       real :: lmptp = 0.        !kg P/ha              |potential P release from metabolic litter
+       real :: bmptp = 0.        !kg P/ha              |potential P release from microbial biomass
+       real :: hsptp = 0.        !kg P/ha              |potential P release from slow humus
+       real :: hpptp = 0.        !kg P/ha              |potential P release from passive humus
+       real :: pp1 = 0., pp2 = 0., pp3 = 0., pp5 = 0., pp6 = 0., pp7 = 0., pp8 = 0., pp9 = 0.  !P demand by flow
+       real :: cpp1 = 0., cpp2 = 0., cpp3 = 0., cpp4 = 0., cpp5 = 0.  !kg P/ha |P deficit by donor pool
+       real :: psup = 0.         !kg P/ha              |P surplus released by donor pools
+       real :: wminp = 0.        !kg P/ha              |P available for immobilization
+       real :: trnp = 0.         !kg P/ha              |P demand for immobilization
+       real :: reducp = 1.       !none                 |P-limited decomposition factor
+       real :: f1 = 1., f2 = 1., f3 = 1., f4 = 1., f5 = 1. !none |decomposition factor by donor pool
+       !! P flow from A to B (pf), immobilized (pi), mineralized (pm) for the eight CENTURY transfers
+       real :: pfs3s1 = 0., pis3s1 = 0., pms3s1 = 0.
+       real :: pfs2s1 = 0., pis2s1 = 0., pms2s1 = 0.
+       real :: pfmets1 = 0., pimets1 = 0., pmmets1 = 0.
+       real :: pfstrs1 = 0., pistrs1 = 0., pmstrs1 = 0.
+       real :: pfstrs2 = 0., pistrs2 = 0., pmstrs2 = 0.
+       real :: pfs1s2 = 0., pis1s2 = 0., pms1s2 = 0.
+       real :: pfs1s3 = 0., pis1s3 = 0., pms1s3 = 0.
+       real :: pfs2s3 = 0., pis2s3 = 0., pms2s3 = 0.
+       real :: pmin_tot = 0.     !kg P/ha              |gross P mineralization in layer
+       real :: pimm_tot = 0.     !kg P/ha              |P immobilization in layer
+       real :: pimm_fr = 1.      !none                 |fraction of immobilization demand met by labile P
        real :: rto = 0.          !none                 |cloud cover factor
        real :: rspc = 0.         !                     |
        real :: xx = 0.           !varies    |variable to hold calculation results
@@ -288,6 +320,7 @@
       !!===========================================
       soil1(j)%org_flx_tot = org_flux_zero
       do k = 1, soil(j)%nly
+        wdn_lyr = 0.
 
         ! Initialize org_con, org_ratio, org_flux, org_tran values to zero
         org_con%sut = 0.           !                 |soil water control on biological processes
@@ -427,6 +460,8 @@
           
           !! compute combined factor
           org_con%cs = min(15., sqrt(org_con%cdg * org_con%sut) * 0.9* org_con%ox * org_con%till_eff) 
+          cs_lit = org_con%cs
+          if (till_pools == 1) cs_lit = min(15., sqrt(org_con%cdg * org_con%sut) * 0.9* org_con%ox)
           
           !! call denitrification (to use void and cdg factor)
           !wdn = 0.
@@ -435,13 +470,26 @@
           !  call nut_denit(k, j, org_con%cdg, wdn, void)
           !end if
           
-          if (org_con%sut >= bsn_prm%sdnco) then
-            wdn = soil1(j)%mn(k)%no3 * (1.-Exp(-bsn_prm%cdn * org_con%cdg * soil1(j)%cbn(k) / 100.))
+          !! denitrification trigger and rate (denit_opt, nitrogen.bsn)
+          !!  0: CENTURY water factor capped at 1 (cannot reach sdnco > 1); rate with C/100
+          !!  1: SWAT-C/SWAT2012 water factor 0.1 + 0.9*sqrt(st/fc), uncapped; rate with C/100
+          !!  2: as 1, rate with organic C in percent (SWAT-C/SWAT2012)
+          if (denit_opt >= 1 .and. soil(j)%phys(k)%fc > 1.e-6) then
+            sut_dn = max(.05, .1 + .9 * sqrt(max(0., soil(j)%phys(k)%st) / soil(j)%phys(k)%fc))
+          else
+            sut_dn = org_con%sut
+          end if
+          cbn_dn = soil1(j)%cbn(k) / 100.
+          if (denit_opt == 2) cbn_dn = soil1(j)%cbn(k)
+          if (denit_opt < 3 .and. sut_dn >= bsn_prm%sdnco) then
+            wdn = soil1(j)%mn(k)%no3 * (1.-Exp(-bsn_prm%cdn * org_con%cdg * cbn_dn))
           else
             wdn = 0.
           endif
           soil1(j)%mn(k)%no3 = max(0.0001,soil1(j)%mn(k)%no3 - wdn)
           hnb_d(j)%denit = hnb_d(j)%denit + wdn
+          call nbal_add (j, k, nb_denit, wdn)
+          wdn_lyr = wdn                       !! denitrification today in this layer (options 0-2)
           sol_min_n = soil1(j)%mn(k)%no3 + soil1(j)%mn(k)%nh4
           ! print*, "1. in cbn_zhang2", k, soil1(j)%mn(k)%no3
               
@@ -477,7 +525,7 @@
             end if    
           else    !  if (k == 1)  
             ! set nitrogen carbon ratios for lower layers
-            org_allo(cf_lyr)%abco2 = 0.17 + 0.0068 * soil(j)%phys(k)%sand
+            if (abco2_file == 0) org_allo(cf_lyr)%abco2 = 0.17 + 0.0068 * soil(j)%phys(k)%sand   !! jrc20261130a: abco2_file = 1 keeps carbon_lyr.bsn
             !carbdb%hs_rate=prmt(47) !century slow humus transformation rate d^-1(0.00041_0.00068) original value = 0.000548,
             !carbdb%hp_rate=prmt(48) !century passive humus transformation rate d^-1(0.0000082_0.000015) original value = 0.000012 
             xbm = .25 + .0075 * soil(j)%phys(k)%sand
@@ -498,23 +546,23 @@
               org_allo(cf_lyr)%asp = max(.001, carbdb(cf_lyr)%hs_hp - .00009 * soil(j)%phys(k)%clay)
               
         !     potential transformations structural litter
-              org_con%x1 = carbdb(cf_lyr)%str_rate * org_con%cs * exp(-3. * rlr)
+              org_con%x1 = carbdb(cf_lyr)%str_rate * cs_lit * exp(-3. * rlr)
               org_tran%lsctp = org_con%x1 * soil1(j)%str(k)%c
               org_tran%lslctp = org_tran%lsctp * rlr
               org_tran%lslnctp = org_tran%lsctp * (1.-rlr)
               org_tran%lsntp=org_con%x1 * soil1(j)%str(k)%n
               
         !     potential transformations metabolic litter
-              org_con%x1 = carbdb(cf_lyr)%meta_rate * org_con%cs
+              org_con%x1 = carbdb(cf_lyr)%meta_rate * cs_lit
               org_tran%lmctp = soil1(j)%meta(k)%c * org_con%x1
               if (org_tran%lmctp <= 1.e-6) org_tran%lmctp = 0.
               org_tran%lmntp = soil1(j)%meta(k)%n * org_con%x1
               
         !     potential transformations microbial biomass
               if (k == 1) then
-                org_con%x1 = carbdb(cf_lyr)%microb_top_rate * org_con%cs * xbm
+                org_con%x1 = carbdb(cf_lyr)%microb_top_rate * cs_lit * xbm
               else
-                org_con%x1 = carbdb(cf_lyr)%microb_rate * org_con%cs * xbm
+                org_con%x1 = carbdb(cf_lyr)%microb_rate * cs_lit * xbm
               end if
               org_tran%bmctp = soil1(j)%microb(k)%c * org_con%x1
               org_tran%bmntp = soil1(j)%microb(k)%n * org_con%x1
@@ -598,48 +646,61 @@
               if (wmin < trnn) then
                   reduc = wmin / trnn
               end if
-              
+
+        !     phosphorus: potential P release (in proportion to C) and P demand of the
+        !     receiving pools at their target C:P (cp_bm, cp_hs, cp_hp)
+              lsptp = 0.; lmptp = 0.; bmptp = 0.; hsptp = 0.; hpptp = 0.
+              if (soil1(j)%str(k)%c > 1.e-6) lsptp = org_tran%lsctp * soil1(j)%str(k)%p / soil1(j)%str(k)%c
+              if (soil1(j)%meta(k)%c > 1.e-6) lmptp = org_tran%lmctp * soil1(j)%meta(k)%p / soil1(j)%meta(k)%c
+              if (soil1(j)%microb(k)%c > 1.e-6) bmptp = org_tran%bmctp * soil1(j)%microb(k)%p / soil1(j)%microb(k)%c
+              if (soil1(j)%hs(k)%c > 1.e-6) hsptp = org_tran%hsctp * soil1(j)%hs(k)%p / soil1(j)%hs(k)%c
+              if (soil1(j)%hp(k)%c > 1.e-6) hpptp = org_tran%hpctp * soil1(j)%hp(k)%p / soil1(j)%hp(k)%c
+              pp1 = org_tran%lslnctp * a1 / cp_bm                                        !structural to biomass
+              pp2 = .7 * org_tran%lslctp / cp_hs                                         !structural to slow
+              pp3 = org_tran%lmctp * a1 / cp_bm                                          !metabolic to biomass
+              pp5 = org_tran%bmctp * org_allo(cf_lyr)%abp / cp_hp                        !biomass to passive
+              pp6 = org_tran%bmctp * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2) / cp_hs !biomass to slow
+              pp7 = org_tran%hsctp * asx / cp_bm                                         !slow to biomass
+              pp8 = org_tran%hsctp * org_allo(cf_lyr)%asp / cp_hp                        !slow to passive
+              pp9 = org_tran%hpctp * apx / cp_bm                                         !passive to biomass
+              cpp1 = max(0., pp1 + pp2 - lsptp)
+              cpp2 = max(0., pp3 - lmptp)
+              cpp3 = max(0., pp5 + pp6 - bmptp)
+              cpp4 = max(0., pp7 + pp8 - hsptp)
+              cpp5 = max(0., pp9 - hpptp)
+              psup = max(0., lsptp - pp1 - pp2) + max(0., lmptp - pp3) + max(0., bmptp - pp5 - pp6) &
+                   + max(0., hsptp - pp7 - pp8) + max(0., hpptp - pp9)
+              wminp = max(1.e-5, soil1(j)%mp(k)%lab + psup)
+              trnp = cpp1 + cpp2 + cpp3 + cpp4 + cpp5
+              reducp = 1.
+              if (p_limit_decomp .and. wminp < trnp) reducp = wminp / trnp
+
+        !     decomposition factor of each donor pool = most limiting of N and P
+              f1 = 1.; f2 = 1.; f3 = 1.; f4 = 1.; f5 = 1.
+              if (cpn1 > 0.) f1 = reduc
+              if (cpn2 > 0.) f2 = reduc
+              if (cpn3 > 0.) f3 = reduc
+              if (cpn4 > 0.) f4 = reduc
+              if (cpn5 > 0.) f5 = reduc
+              if (cpp1 > 0.) f1 = min(f1, reducp)
+              if (cpp2 > 0.) f2 = min(f2, reducp)
+              if (cpp3 > 0.) f3 = min(f3, reducp)
+              if (cpp4 > 0.) f4 = min(f4, reducp)
+              if (cpp5 > 0.) f5 = min(f5, reducp)
+
         !     actual transformations
-              if (cpn1 > 0.) then
-                  lscta = org_tran%lsctp * reduc
-                  lsnta = org_tran%lsntp * reduc
-                  lslcta = org_tran%lslctp * reduc
-                  lslncta = org_tran%lslnctp * reduc
-              else
-                  lscta = org_tran%lsctp
-                  lsnta = org_tran%lsntp
-                  lslcta = org_tran%lslctp
-                  !lslncat = org_tran%lslnctp   
-                  lslncta = org_tran%lslnctp   
-              end if
-              if (cpn2>0.) then
-                  lmcta = org_tran%lmctp * reduc
-                  lmnta = org_tran%lmntp * reduc
-              else
-                  lmcta = org_tran%lmctp
-                  lmnta = org_tran%lmntp
-              end if
-              if (cpn3 > 0.) then
-                  bmcta = org_tran%bmctp * reduc
-                  bmnta = org_tran%bmntp * reduc
-              else
-                  bmcta = org_tran%bmctp
-                  bmnta = org_tran%bmntp
-              end if
-              if (cpn4>0.) then
-                  hscta = org_tran%hsctp * reduc
-                  hsnta = org_tran%hsntp * reduc
-              else
-                  hscta = org_tran%hsctp
-                  hsnta = org_tran%hsntp
-              end if
-              if (cpn5 > 0.) then
-                  hpcta = org_tran%hpctp * reduc
-                  hpnta = org_tran%hpntp * reduc
-              else
-                  hpcta = org_tran%hpctp
-                  hpnta = org_tran%hpntp
-              end if        
+              lscta = org_tran%lsctp * f1
+              lsnta = org_tran%lsntp * f1
+              lslcta = org_tran%lslctp * f1
+              lslncta = org_tran%lslnctp * f1
+              lmcta = org_tran%lmctp * f2
+              lmnta = org_tran%lmntp * f2
+              bmcta = org_tran%bmctp * f3
+              bmnta = org_tran%bmntp * f3
+              hscta = org_tran%hsctp * f4
+              hsnta = org_tran%hsntp * f4
+              hpcta = org_tran%hpctp * f5
+              hpnta = org_tran%hpntp * f5
               
               !recalculate demand
               !revised from epic code by zhang
@@ -728,25 +789,7 @@
                 rnmn = -(imm_nh4 + imm_no3)
               end if
               
-	          ! calculate p flows
-              ! compute humus mineralization on active organic p
-              hmp_rate = 1.4 * (hsnta + hpnta) / (soil1(j)%hs(k)%n + soil1(j)%hp(k)%n + 1.e-6)
-              
-              !hmp_rate = 1.4* (hsnta )/(soil1(j)%hs(k)%n + soil1(j)%hp(k)%n + 1.e-6)
-              hmp = hmp_rate * soil1(j)%hp(k)%p
-              hmp = min(hmp, soil1(j)%hp(k)%p)
-              soil1(j)%hp(k)%p = soil1(j)%hp(k)%p - hmp
-              soil1(j)%mp(k)%lab = soil1(j)%mp(k)%lab + hmp	          
-	
-	          !! compute residue decomp and mineralization of 
-              !! fresh organic n and p  
-                decr = (lscta + lmcta) / (soil1(j)%str(k)%c + soil1(j)%meta(k)%c + 1.e-6)
-                decr = min(1., decr)
-                rmp = decr * soil1(j)%tot(k)%p
-
-                soil1(j)%tot(k)%p = soil1(j)%tot(k)%p - rmp
-                soil1(j)%mp(k)%lab = soil1(j)%mp(k)%lab + .8 * rmp
-                soil1(j)%hp(k)%p = soil1(j)%hp(k)%p + .2 * rmp	          
+              !! P flows are computed with the C flows below (CENTURY phosphorus block)
 
               !!!=================================
               !!determine the final rate of the decomposition of each carbon pool and 
@@ -759,11 +802,20 @@
               !! only THEIR share - lignin to s2, non-lignin to s1 - or the n carried by
               !! the respired c is counted twice. swat-c keeps these as separate array
               !! elements, CO2FSTR(k,LIG,j) and CO2FSTR(k,NONLIG,j).
-              org_flux%co2fstr = .3 * lslcta
+              !! jrc20261204b: saturating humification - new slow/passive humus formed from structural lignin and
+              !! microbial biomass x fsat = 1 - (hs + hp) / C_sat; the excess is respired (CO2, with its N and P)
+              fsat = 1.; excs = 0.; excb = 0.
+              if (csat_mult > 0.) then
+                csat = csat_mult * (4.09 + 0.37 * (soil(j)%phys(k)%clay + csat_silt * soil(j)%phys(k)%silt)) * sol_mass / 1000.
+                if (csat > 1.e-6) fsat = Max(0., Min(1., 1. - (soil1(j)%hs(k)%c + soil1(j)%hp(k)%c) / csat))
+                excs = (1. - fsat) * .7 * lslcta
+                excb = (1. - fsat) * bmcta * (1. - org_allo(cf_lyr)%abco2)
+              end if
+              org_flux%co2fstr = .3 * lslcta + excs
               org_flux%co2fstr = org_flux%co2fstr + org_allo(cf_lyr)%a1co2 * lslncta
               
               org_flux%cfstrs1 = a1 * lslncta
-              org_flux%cfstrs2 = .7 * lslcta
+              org_flux%cfstrs2 = .7 * lslcta * fsat
               
               lmcta = min(soil1(j)%meta(k)%c, lmcta)
               org_flux%co2fmet = org_allo(cf_lyr)%a1co2 * lmcta
@@ -771,7 +823,7 @@
               
               org_flux%cfmets1 = a1 * lmcta
               
-              org_flux%co2fs1 = org_allo(cf_lyr)%abco2 * bmcta
+              org_flux%co2fs1 = org_allo(cf_lyr)%abco2 * bmcta + excb
               org_flux%co2fs2 = org_allo(cf_lyr)%asco2 * hscta
               org_flux%co2fs3 = org_allo(cf_lyr)%apco2 * hpcta
               
@@ -818,16 +870,16 @@
               !!transformation processes from lignin structural (str) and metabolic (met) and  pools to s2 (slow humus)
 
                       !!str (structural litter) to s2 (slow humus)
-                      org_flux%cfstrs2 = .7 * lslcta              
+                      org_flux%cfstrs2 = .7 * lslcta * fsat
                       call nut_np_flow (&
                              soil1(j)%str(k)%c, soil1(j)%str(k)%n,       & !input
                              1/org_ratio%nchs, org_flux%cfstrs2,         & !input
-                             .3 * lslcta,                                & !input  lignin co2 share only
+                             .3 * lslcta + excs,                                & !input  lignin co2 share only
                              org_flux%efstrs2, org_flux%immstrs2,        & !output
                              org_flux%mnrstrs2)                          !output              
                       
                       !!s1 (microbial biomass)to s2 (slow humus)
-                      org_flux%cfs1s2 = bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2)                
+                      org_flux%cfs1s2 = bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2) * fsat                
                       call nut_np_flow (&
                             soil1(j)%microb(k)%c, soil1(j)%microb(k)%n,     & !input
                             1/org_ratio%nchs, org_flux%cfs1s2,              & !input
@@ -840,7 +892,7 @@
               !!transformation processes from lignin structural (str) and metabolic (met) and  pools to s2 (slow humus)
                           
                       !!s1 (microbial biomass) to s3 (passive humus)
-                      org_flux%cfs1s3 = bmcta * org_allo(cf_lyr)%abp              
+                      org_flux%cfs1s3 = bmcta * org_allo(cf_lyr)%abp * fsat              
 
                       call nut_np_flow (&
                             soil1(j)%microb(k)%c, soil1(j)%microb(k)%n,      & !input
@@ -861,9 +913,99 @@
                             -99.0,                                        & !input  
                             org_flux%efs2s3, org_flux%imms2s3,            & !output
                             org_flux%mnrs2s3)                             !output
+              !! N budget: gross N mineralization / immobilization implied by the organic-pool flows
+              call nbal_add (j, k, nb_mineral, org_flux%mnrs3s1 + org_flux%mnrs2s1 + org_flux%mnrmets1 +   &
+                   org_flux%mnrstrs1 + org_flux%mnrstrs2 + org_flux%mnrs1s2 + org_flux%mnrs1s3 + org_flux%mnrs2s3)
+              call nbal_add (j, k, nb_immob, org_flux%imms3s1 + org_flux%imms2s1 + org_flux%immmets1 +     &
+                   org_flux%immstrs1 + org_flux%immstrs2 + org_flux%imms1s2 + org_flux%imms1s3 + org_flux%imms2s3)
                             !-99 is used to here to avoid repeated calculation of 
                             !n supply during co2 emission during the decomposition of microbial biomass
                             ! as this process has been accounted for duing s1 to s2 transormaiton.              
+
+              !!!=================================
+              !! CENTURY phosphorus: the same eight C transfers carry P. P travels in
+              !! proportion to C; the receiving pool's target C:P (cp_bm, cp_hs, cp_hp)
+              !! decides whether the surplus is mineralized to labile P or labile P is
+              !! immobilized. P released with respired CO2 is mineralized.
+              call nut_np_flow (soil1(j)%hp(k)%c, soil1(j)%hp(k)%p, cp_bm, org_flux%cfs3s1,          &
+                                org_flux%co2fs3, pfs3s1, pis3s1, pms3s1)
+              call nut_np_flow (soil1(j)%hs(k)%c, soil1(j)%hs(k)%p, cp_bm, org_flux%cfs2s1,          &
+                                org_flux%co2fs2, pfs2s1, pis2s1, pms2s1)
+              call nut_np_flow (soil1(j)%meta(k)%c, soil1(j)%meta(k)%p, cp_bm, org_flux%cfmets1,     &
+                                org_flux%co2fmet, pfmets1, pimets1, pmmets1)
+              call nut_np_flow (soil1(j)%str(k)%c, soil1(j)%str(k)%p, cp_bm, org_flux%cfstrs1,       &
+                                org_allo(cf_lyr)%a1co2 * lslncta, pfstrs1, pistrs1, pmstrs1)
+              call nut_np_flow (soil1(j)%str(k)%c, soil1(j)%str(k)%p, cp_hs, org_flux%cfstrs2,       &
+                                .3 * lslcta + excs, pfstrs2, pistrs2, pmstrs2)
+              call nut_np_flow (soil1(j)%microb(k)%c, soil1(j)%microb(k)%p, cp_hs, org_flux%cfs1s2,  &
+                                org_flux%co2fs1, pfs1s2, pis1s2, pms1s2)
+              call nut_np_flow (soil1(j)%microb(k)%c, soil1(j)%microb(k)%p, cp_hp, org_flux%cfs1s3,  &
+                                -99.0, pfs1s3, pis1s3, pms1s3)
+              call nut_np_flow (soil1(j)%hs(k)%c, soil1(j)%hs(k)%p, cp_hp, org_flux%cfs2s3,          &
+                                -99.0, pfs2s3, pis2s3, pms2s3)
+
+              pmin_tot = pms3s1 + pms2s1 + pmmets1 + pmstrs1 + pmstrs2 + pms1s2 + pms1s3 + pms2s3
+              pimm_tot = pis3s1 + pis2s1 + pimets1 + pistrs1 + pistrs2 + pis1s2 + pis1s3 + pis2s3
+              !! immobilization cannot exceed labile P plus this step's mineralization;
+              !! a shortfall lowers the P entering the receiving pools (C:P drifts up)
+              pimm_fr = 1.
+              if (pimm_tot > soil1(j)%mp(k)%lab + pmin_tot .and. pimm_tot > 1.e-12) then
+                pimm_fr = max(0., soil1(j)%mp(k)%lab + pmin_tot) / pimm_tot
+                pis3s1 = pis3s1 * pimm_fr;  pis2s1 = pis2s1 * pimm_fr;  pimets1 = pimets1 * pimm_fr
+                pistrs1 = pistrs1 * pimm_fr; pistrs2 = pistrs2 * pimm_fr; pis1s2 = pis1s2 * pimm_fr
+                pis1s3 = pis1s3 * pimm_fr;  pis2s3 = pis2s3 * pimm_fr
+                pimm_tot = pimm_tot * pimm_fr
+              end if
+
+              soil1(j)%meta(k)%p = max(0., soil1(j)%meta(k)%p - pfmets1 - pmmets1)
+              soil1(j)%str(k)%p = max(0., soil1(j)%str(k)%p - pfstrs1 - pfstrs2 - pmstrs1 - pmstrs2)
+              soil1(j)%microb(k)%p = max(0., soil1(j)%microb(k)%p                                   &
+                    + pfmets1 + pfstrs1 + pfs2s1 + pfs3s1                                           &
+                    + pimets1 + pistrs1 + pis2s1 + pis3s1                                           &
+                    - pfs1s2 - pfs1s3 - pms1s2 - pms1s3)
+              soil1(j)%hs(k)%p = max(0., soil1(j)%hs(k)%p + pfstrs2 + pfs1s2 + pistrs2 + pis1s2     &
+                    - pfs2s1 - pfs2s3 - pms2s1 - pms2s3)
+              soil1(j)%hp(k)%p = max(0., soil1(j)%hp(k)%p + pfs1s3 + pfs2s3 + pis1s3 + pis2s3       &
+                    - pfs3s1 - pms3s1)
+              soil1(j)%mp(k)%lab = max(0., soil1(j)%mp(k)%lab + pmin_tot - pimm_tot)
+
+              !! litter-derived mineralization -> rsd_laborg_p, humus/microbe-derived -> org_lab_p
+              hnb_d(j)%rsd_laborg_p = hnb_d(j)%rsd_laborg_p + pmmets1 + pmstrs1 + pmstrs2
+              hnb_d(j)%org_lab_p = hnb_d(j)%org_lab_p + pms3s1 + pms2s1 + pms1s2 + pms1s3 + pms2s3
+              call pbal_add (j, k, pb_mineral, pmin_tot)
+              call pbal_add (j, k, pb_immob, pimm_tot)
+
+              !!!=================================
+              !! respiration-based denitrification (uses today's respiration in this layer):
+              !! denit_opt = 3 DayCent, denit_opt = 4 Parton/Wagena
+              resp_dn = org_flux%co2fstr + org_flux%co2fmet + org_flux%co2fs1 + org_flux%co2fs2 + org_flux%co2fs3
+              if (denit_opt == 3 .or. denit_opt == 4) then
+                if (denit_opt == 3) then
+                  call dc_denit (soil1(j)%mn(k)%no3, soil(j)%phys(k)%st, soil(j)%phys(k)%fc, soil(j)%phys(k)%wpmm, &
+                       soil(j)%phys(k)%thick, soil(j)%phys(k)%por, soil(j)%phys(k)%bd, resp_dn, k, wdn, n2o_dn)
+                else
+                  wdn = pw_denit (soil1(j)%mn(k)%no3, soil(j)%phys(k)%st, soil(j)%phys(k)%fc,                    &
+                       soil(j)%phys(k)%wpmm, soil(j)%phys(k)%thick, soil(j)%phys(k)%por, soil(j)%phys(k)%bd,     &
+                       resp_dn, soil(j)%phys(k)%tmp, soil(j)%ly(k)%ph, soil(j)%phys(k)%clay, soil(j)%phys(k)%sand)
+                end if
+                soil1(j)%mn(k)%no3 = soil1(j)%mn(k)%no3 - wdn
+                hnb_d(j)%denit = hnb_d(j)%denit + wdn
+                call nbal_add (j, k, nb_denit, wdn)
+                wdn_lyr = wdn_lyr + wdn
+              end if
+              !! N2O share of denitrification (n2o_den_opt; 0 = follows denit_opt)
+              n2o_meth = n2o_den_opt
+              if (n2o_meth == 0) then
+                if (denit_opt == 3) n2o_meth = 1
+                if (denit_opt == 4) n2o_meth = 2
+              end if
+              if (n2o_meth > 0 .and. wdn_lyr > 0.) then
+                n2o_dn = wdn_lyr / (1. + n2o_den_ratio (n2o_meth, soil1(j)%mn(k)%no3, soil(j)%phys(k)%st,      &
+                         soil(j)%phys(k)%fc, soil(j)%phys(k)%wpmm, soil(j)%phys(k)%thick, soil(j)%phys(k)%por,  &
+                         soil(j)%phys(k)%bd, resp_dn, soil(j)%ly(k)%ph))
+                call nbal_add_prof (j, np_n2o, n2o_dn)
+                call nbal_add_prof (j, np_n2o_tot, n2o_dn)
+              end if
               
               !!!=================================
               !!epic procedures (not used): calculating n supply - n demand 
@@ -884,7 +1026,7 @@
                   soil1(j)%microb(k)%c = soil1(j)%microb(k)%c - bmcta + x3
 
                   !!!================================= 
-                  org_con%x1 = .7 * lslcta + bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2)
+                  org_con%x1 = (.7 * lslcta + bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2)) * fsat
                   !!x1 = amount of c transformed from  lignin structural and metabolic pools into slow humus             
                   df4 = hsnta - org_ratio%nchs * org_con%x1               
                   !!df4 is the supply of n during slow humus decomposition (hsnta) - demand of n to meet the transformaitons of lignin structural and metabolic pools 
@@ -892,7 +1034,7 @@
                   soil1(j)%hs(k)%c = soil1(j)%hs(k)%c - hscta + org_con%x1
 
                   !!!=================================
-                  org_con%x1 = hscta * org_allo(cf_lyr)%asp + bmcta * org_allo(cf_lyr)%abp
+                  org_con%x1 = hscta * org_allo(cf_lyr)%asp + bmcta * org_allo(cf_lyr)%abp * fsat
                   !!x1 = amount of c transformed from  s1 (microbial biomass) into s3 (passive humus)
                   df5 = hpnta - org_ratio%nchp * org_con%x1
                   !!df5 is the supply of n during passive humus decomposition (hpnta) - demand of n to meet the transformaitons of microbial biomass 
@@ -994,7 +1136,7 @@
               !!===============================
               !!soil rspc for layer k
               rspc = .3 * lslcta + org_allo(cf_lyr)%a1co2 * (lslncta + lmcta) + org_allo(cf_lyr)%abco2 * bmcta + org_allo(cf_lyr)%asco2 * hscta + &
-                     org_allo(cf_lyr)%apco2 * hpcta
+                     org_allo(cf_lyr)%apco2 * hpcta + excs + excb
               !!rspc_da is accounting variable summarizing co2 emissions from all soil layers
               hsc_d(j)%rsp_c = hsc_d(j)%rsp_c +  rspc 
 
@@ -1020,6 +1162,13 @@
               ! soil1(j)%tot(k)%c = soil1(j)%hs(k)%c + soil1(j)%hp(k)%c + soil1(j)%microb(k)%c
               soil1(j)%tot(k)%c = soil1(j)%str(k)%c + soil1(j)%meta(k)%c + soil1(j)%hp(k)%c + soil1(j)%hs(k)%c + soil1(j)%microb(k)%c 
               soil1(j)%seq(k)%c = soil1(j)%hp(k)%c + soil1(j)%hs(k)%c + soil1(j)%microb(k)%c 
+              !! tot%p is a diagnostic sum (it is no longer a separate decaying pool)
+              soil1(j)%tot(k)%p = soil1(j)%str(k)%p + soil1(j)%meta(k)%p + soil1(j)%hp(k)%p +        &
+                                  soil1(j)%hs(k)%p + soil1(j)%microb(k)%p
+              if (soil1(j)%str(k)%c > 1.e-10) then
+                soil1(j)%lig(k)%p = soil1(j)%str(k)%p * soil1(j)%lig(k)%c / soil1(j)%str(k)%c
+                soil1(j)%nonlig(k)%p = soil1(j)%str(k)%p - soil1(j)%lig(k)%p
+              end if
 
         end if  !soil temp and soil water > 0.
 

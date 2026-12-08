@@ -30,6 +30,7 @@
       use output_landscape_module
       use output_ls_pesticide_module
       use time_module
+      use hydro_opts_module, only : wlyr_out, wlyr_write
       use conditional_module
       use constituent_mass_module
       use water_body_module
@@ -39,6 +40,11 @@
 	    use tillage_data_module
       !use basin_module, only : bsn_cc
       
+      use p_balance_module, only : pbal_day_start, pbal_day_end
+      use p_balance_module, only : nbal_add, nbal_add_prof, nbal_bracket_begin, nbal_bracket_end, nbal_mark, &
+           nb_fert_min, nb_fert_org, nb_srsd_in, nb_atmo, nb_gw_in, nb_perc_in, nb_mineral, nb_immob, &
+           nb_nitrif, nb_uptake, nb_volat, nb_denit, nb_perc_out, nb_lat, nb_tile, nb_surq, nb_sed_org, &
+           nb_cbn_err, np_fixn, np_lat_orgn, np_sedorgn_rep
       implicit none
       
       external :: actions, albedo, cbn_zhang2, conditions, cs_lch, cs_rain, cs_rctn_hru, &
@@ -167,6 +173,7 @@
       end if
         
       call varinit
+      call pbal_day_start (j)   !! P balance: storage snapshot before any daily process
       nd_30 = nd_30 + 1
       if (nd_30 > 30) nd_30 = 1
 
@@ -398,7 +405,10 @@
           !! compute soil residue (roots and tilled in) decomposition
           call cbn_rsd_transfer      ! added by JC and FG, modified from nut_minrln.f90 and modified by fg to transfer soil residue to meta, str, lig
           !! compute mineralization and carbon pool transformations
+          call nbal_bracket_begin (j)
+          call nbal_mark (j, nb_denit)
           call cbn_zhang2
+          call nbal_bracket_end (j, nb_cbn_err, 1., nb_denit)   !! N change other than denit = internal error
         end if
 
         call nut_nitvol
@@ -448,6 +458,7 @@
         
         !! compute plant biomass, leaf, root and seed growth
         call pl_grow
+        if (wlyr_out == 1) call wlyr_write (j)     !! jrc20261203b diagnostic
 
         !! reset harvested biomass and number of harvests for yearly yield output
         if (time%end_yr == 1) then
@@ -537,7 +548,9 @@
         
             !! SWAT-C Xuesong -- c and organic n in runoff
             if (bsn_cc%cswat == 2) then
+              call nbal_bracket_begin (j)
               call nut_orgnc2
+              call nbal_bracket_end (j, nb_sed_org, -1., 0)      !! actual soil N removed with sediment
             end if
             call nut_psed
           end if
@@ -890,6 +903,7 @@
 
       !! set hydrographs for direct routing or landscape unit
       call hru_hyds
+      call pbal_day_end (j)     !! P balance: storage, closure residual, output
       
 !100   format (4i6,2i8,2x,a,40f12.3)
  

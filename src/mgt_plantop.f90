@@ -5,6 +5,7 @@
       use plant_module
       use plant_data_module
       use organic_mineral_mass_module
+      use plant_opts_module, only : phu_plant, phu_from_planting
   
 !!    ~ ~ ~ PURPOSE ~ ~ ~
 !!    this subroutine performs the plant operation
@@ -48,6 +49,8 @@
       pcom(j)%plcur(ipl)%gro = "y"
       pcom(j)%plcur(ipl)%idorm = "n"
       pcom(j)%plcur(ipl)%phuacc = 0.
+      !! phu_plant (plant.bsn): heat units to maturity from the actual planting day
+      if (phu_plant) call phu_from_planting (j, ipl, pcom(j)%plcur(ipl)%idplt)
       pl_mass(j)%tot(ipl) = orgz
       pl_mass(j)%ab_gr(ipl) = orgz
       pl_mass(j)%leaf(ipl) = orgz

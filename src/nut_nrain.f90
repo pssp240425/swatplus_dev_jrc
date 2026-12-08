@@ -27,6 +27,7 @@
       use climate_module
       use output_landscape_module
       
+      use p_balance_module, only : nbal_add, nb_atmo
       implicit none
 
       integer :: iadep = 0        !            |
@@ -65,5 +66,6 @@
         soil1(j)%mn(1)%nh4 = soil1(j)%mn(1)%nh4 + hnb_d(j)%nh4atmo
       endif
        
+      call nbal_add (j, 1, nb_atmo, hnb_d(j)%no3atmo + hnb_d(j)%nh4atmo)
       return
       end subroutine nut_nrain

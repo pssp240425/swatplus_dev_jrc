@@ -33,7 +33,10 @@
     use time_module
     use output_ls_pesticide_module
       
+    use p_balance_module, only : pbal_add_prof, pp_bmp_part, pp_bmp_sol
     implicit none
+    real :: bmp_p0 = 0.   !kg P/ha |particulate P before BMP
+    real :: bmp_s0 = 0.   !kg P/ha |soluble P before BMP
 
     integer :: i = 0          !                |
     integer :: j = 0          !none            |hru number
@@ -213,6 +216,8 @@
       if (remove2 < 0.) remove2 = 0.
 
       partP_remove = (remove1 * drain_vfs1 + remove2 * drain_vfs2)/hru(j)%area_ha
+      bmp_p0 = sedminpa(j) + sedminps(j) + sedorgp(j)
+      bmp_s0 = surqsolp(j)
       sedminpa(j) = sedminpa(j) * (1. - partP_remove / 100.)
       sedminps(j) = sedminps(j) * (1. - partP_remove / 100.)
       sedorgp(j) = sedorgp(j) * (1. - partP_remove / 100.)
@@ -223,12 +228,15 @@
       if (remove1 > 100.) remove1 = 100.
       if (remove1 < 0.) remove1 = 0.
     
-      remove21 = 29.3 + 0.51 * surq_remove2
+      !! fix: was "remove21 = ...", so the soluble-P removal reused the sediment value remove2
+      remove2 = 29.3 + 0.51 * surq_remove2
       if (remove2 > 100.) remove2 = 100.
       if (remove2 < 0.) remove2 = 0.
 
       solp_remove = (remove1 * drain_vfs1 + remove2 * drain_vfs2)/hru(j)%area_ha
       surqsolp(j) = surqsolp(j) * (1. - solp_remove / 100.)
+      call pbal_add_prof (j, pp_bmp_part, bmp_p0 - (sedminpa(j) + sedminps(j) + sedorgp(j)))
+      call pbal_add_prof (j, pp_bmp_sol, bmp_s0 - surqsolp(j))
 
       !! Calculate pesticide removal 
       !! based on the sediment and runoff removal only

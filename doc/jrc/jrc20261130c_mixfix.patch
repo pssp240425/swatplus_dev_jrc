@@ -1,0 +1,185 @@
+--- mgt_newtillmix_cswat1.f90.30b	2026-11-30 20:20:43
++++ mgt_newtillmix_cswat1.f90	2026-11-30 20:21:07
+@@ -36,6 +36,7 @@
+       use tillage_data_module
+       
+       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
++      use carbon_module, only : mix_fix
+       implicit none
+       
+       external :: mgt_tillfactor,  fcgd
+@@ -52,6 +53,7 @@
+       real :: emix = 0.                !none           |mixing efficiency
+       real :: dtil = 0.                !mm             |depth of mixing
+       real :: frac_mixed = 0.          !               |
++      type (organic_mass), dimension(:), allocatable :: surf0   !! jrc20261130c: surface residue mixed in (once)
+       real :: frac_non_mixed = 0.      !               |
+       real, dimension(:), allocatable :: sol_mass    !              |mass of the soil layer
+       real, dimension(:), allocatable :: sol_msm     !              |sol_mass mixed
+@@ -192,7 +194,12 @@
+           !! mix each plant residue component separately
+           do ipl = 1, pcom(jj)%npl
+             ! sum up the amount mixed rsd in the soil from each plant in plant comunity
++            if (mix_fix == 1) then
++              !! jrc20261130c: collect the mixed part of the layer (as every other pool); frac_dep x emix lost the rest
++              mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_mixed * soil1(jj)%pl(ipl)%rsd(l)
++            else
+             mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_dep(l) * emix * soil1(jj)%pl(ipl)%rsd(l) 
++            end if
+             ! now add the amount of surface residue that is mixed into each layer.
+             ! surface residue is above-ground -> abg component
+             mix_org%surf_rsd = frac_dep(l) * emix * pl_mass(jj)%abg_rsd(ipl)
+@@ -200,6 +207,12 @@
+           enddo
+         end do
+ 
++        if (mix_fix == 1) then
++          allocate (surf0(pcom(jj)%npl))
++          do ipl = 1, pcom(jj)%npl
++            surf0(ipl) = emix * pl_mass(jj)%abg_rsd(ipl)
++          end do
++        end if
+         do l = 1, soil(jj)%nly
+           if(lyr_exit == l) exit
+           ! reconstitute each soil layer 
+@@ -215,9 +228,11 @@
+             soil1(jj)%pl(ipl)%rsd(l) = frac_non_mixed * soil1(jj)%pl(ipl)%rsd(l) +        &
+                                                         frac_dep(l) * mix_org%rsd(ipl)
+             ! subtract the amount of surface residue added to the soil from the surface residue.
++            if (mix_fix == 0) then
+             mix_org%surf_rsd = frac_dep(l) * emix * pl_mass(jj)%abg_rsd(ipl)
+             pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - mix_org%surf_rsd
+             pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - mix_org%surf_rsd
++            end if
+           enddo
+ 
+           soil1(jj)%hact(l) = frac_non_mixed * soil1(jj)%hact(l) + frac_dep(l) * mix_org%hact
+@@ -248,6 +263,15 @@
+             cs_soil(jj)%ly(l)%pest(k) = cs_soil(jj)%ly(l)%pest(k) * frac_non_mixed + csmix%pest(k) * frac_dep(l)
+           end do
+         end do
++        if (mix_fix == 1) then
++          !! jrc20261130c: remove exactly what was mixed in (emix x surface residue, once); the per-layer subtraction
++          !! from the already-reduced residue removed less than was added and created surface residue at every pass
++          do ipl = 1, pcom(jj)%npl
++            pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - surf0(ipl)
++            pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - surf0(ipl)
++          end do
++          deallocate (surf0)
++        end if
+       
+         call mgt_tillfactor(jj,bio_mix_event,emix,dtil)
+ 
+--- mgt_biomix.f90.30b	2026-11-30 20:20:43
++++ mgt_biomix.f90	2026-11-30 20:21:07
+@@ -39,6 +39,7 @@
+       use hru_module
+       
+       use p_balance_module, only : pbal_mix_begin, pbal_mix_end
++      use carbon_module, only : mix_fix
+       implicit none
+       
+       external :: mgt_tillfactor,  fcgd
+@@ -56,6 +57,7 @@
+       real :: emix_sum = 0.            !none           |sum used in computing weighted average mixing efficiency
+       real :: dtil = 0.                !mm             |depth of mixing
+       real :: frac_mixed = 0.          !               |
++      type (organic_mass), dimension(:), allocatable :: surf0   !! jrc20261130c: surface residue mixed in (once)
+       real :: frac_non_mixed = 0.      !               |
+       real, dimension(:), allocatable :: sol_mass    !              |mass of the soil layer
+       real, dimension(:), allocatable :: sol_msm     !              |sol_mass mixed
+@@ -253,7 +255,12 @@
+ 
+               do ipl = 1, pcom(jj)%npl
+                 ! sum up the amount mixed rsd in the soil from each plant in plant comunity
+-                mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_dep(l) * avg_emix * soil1(jj)%pl(ipl)%rsd(l) 
++                if (mix_fix == 1) then
++              !! jrc20261130c: collect the mixed part of the layer (as every other pool); frac_dep x emix lost the rest
++              mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_mixed * soil1(jj)%pl(ipl)%rsd(l)
++            else
++            mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_dep(l) * avg_emix * soil1(jj)%pl(ipl)%rsd(l) 
++            end if
+                 ! now add the amount of surface residue that is mixed into each layer.
+                 ! surface residue is above-ground -> abg component
+                 mix_org%surf_rsd = frac_dep(l) * avg_emix * pl_mass(jj)%abg_rsd(ipl)
+@@ -261,6 +268,12 @@
+               enddo
+             end do
+ 
++            if (mix_fix == 1) then
++              allocate (surf0(pcom(jj)%npl))
++              do ipl = 1, pcom(jj)%npl
++                surf0(ipl) = avg_emix * pl_mass(jj)%abg_rsd(ipl)
++              end do
++            end if
+             do l = 1, soil(jj)%nly
+               if (l == lyr_exit) exit
+               ! reconstitute each soil layer 
+@@ -276,9 +289,11 @@
+                 soil1(jj)%pl(ipl)%rsd(l) = frac_non_mixed * soil1(jj)%pl(ipl)%rsd(l) +        &
+                                                             frac_dep(l) * mix_org%rsd(ipl)
+                 ! subtract the amount of surface residue added to the soil from the surface residue.
++                if (mix_fix == 0) then
+                 mix_org%surf_rsd = frac_dep(l) * avg_emix * pl_mass(jj)%abg_rsd(ipl)
+                 pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - mix_org%surf_rsd
+                 pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - mix_org%surf_rsd
++                end if
+               enddo
+ 
+               soil1(jj)%hact(l) = frac_non_mixed * soil1(jj)%hact(l) + frac_dep(l) * mix_org%hact
+@@ -306,6 +321,15 @@
+               !  cs_soil(jj)%ly(l)%pest(k) = cs_soil(jj)%ly(l)%pest(k) * frac_non_mixed + smix(20+k) * frac_dep(l)
+               !end do
+             end do
++            if (mix_fix == 1) then
++              !! jrc20261130c: remove exactly what was mixed in (emix x surface residue, once); the per-layer subtraction
++              !! from the already-reduced residue removed less than was added and created surface residue at every pass
++              do ipl = 1, pcom(jj)%npl
++                pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - surf0(ipl)
++                pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - surf0(ipl)
++              end do
++              deallocate (surf0)
++            end if
+             call mgt_tillfactor(jj,bio_mix_event,avg_emix,dtil)
+           endif
+         endif
+--- carbon_module.f90.30b	2026-11-30 20:20:43
++++ carbon_module.f90	2026-11-30 20:21:07
+@@ -45,6 +45,7 @@
+       integer :: abco2_file = 0       !! 1 = use carbon_lyr.bsn abco2 in every layer (0 = layers 2..n: 0.17 + 0.0068 sand %)
+       integer :: soil_rsd_decay = 0   !! 1 = buried residue decays at a rate (plnt_decomp x C:N/C:P x temp/water) instead of
+                                       !!     moving to litter in full each day; 0 = as before
++      integer :: mix_fix = 0          !! jrc20261130c: 1 = mass-conserving residue mixing in tillage and biomix
+       real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)
+       real :: man_c_applied = 0.      !! jrc20261129d: organic C added by the last pl_manure call(s) (kg C/ha), for reporting
+       integer :: lyr_sorb = 0         !! jrc20261129c: 1 = microbial-C leaching in layers 2..n uses the layer-1 sorption (Kd) term
+--- carbon_init_read.f90.30b	2026-11-30 20:20:43
++++ carbon_init_read.f90	2026-11-30 20:21:07
+@@ -5,7 +5,7 @@
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
+-        abco2_file, soil_rsd_decay, soil_resp_frac
++        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -96,6 +96,8 @@
+             read (line(11:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) abco2_file = isorb
+           else if (line(1:14) == "soil_rsd_decay") then
+             read (line(15:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) soil_rsd_decay = isorb
++          else if (line(1:7) == "mix_fix") then
++            read (line(8:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) mix_fix = isorb
+           else if (line(1:14) == "soil_resp_frac") then
+             read (line(15:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) soil_resp_frac = srf
+           end if
+@@ -103,7 +105,7 @@
+         end do
+         close (iu)
+       end if
+-      write (9001,'(a,i2,a,i2,a,f6.3)') " carbon opts: abco2_file ", abco2_file, "  soil_rsd_decay ", soil_rsd_decay, &
+-           "  soil_resp_frac ", soil_resp_frac
++      write (9001,'(a,i2,a,i2,a,f6.3,a,i2)') " carbon opts: abco2_file ", abco2_file, "  soil_rsd_decay ", soil_rsd_decay, &
++           "  soil_resp_frac ", soil_resp_frac, "  mix_fix ", mix_fix
+       return
+       end subroutine carbon_init_read

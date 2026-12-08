@@ -158,25 +158,27 @@
           !! NOTE: in the Mathers branch hp is an ABSOLUTE regression prediction and is NOT scaled;
           !! there the litter share is taken out of the slow-pool complement instead (see below).
           humus_share = 1.0 - org_frac%frac_litter
+          !! seq_excl_litter (carbon_init.bsn): soils.sol carbon is sequestered C; litter on top
+          if (seq_excl_litter) humus_share = 1.0
 
           !!initialize microbial pool
           soil1(ihru)%microb(ly)%m = humus_share * org_frac%frac_hum_microb * soil1(ihru)%tot(ly)%m
           soil1(ihru)%microb(ly)%c = humus_share * org_frac%frac_hum_microb * soil1(ihru)%tot(ly)%c
           soil1(ihru)%microb(ly)%n = soil1(ihru)%microb(ly)%c / 8.            !assume 8:1 C:N ratio
-          soil1(ihru)%microb(ly)%p = soil1(ihru)%microb(ly)%c / 80.           !assume 80:1 C:P ratio
+          soil1(ihru)%microb(ly)%p = soil1(ihru)%microb(ly)%c / cp_bm           !C:P from phosphorus.bsn (default 80)
             
           if (org_frac% mathers_method .eqv. .false.) then
             !!initialize passive humus pool
             soil1(ihru)%hp(ly)%m = humus_share * org_frac%frac_hum_passive * soil1(ihru)%tot(ly)%m
             soil1(ihru)%hp(ly)%c = humus_share * org_frac%frac_hum_passive * soil1(ihru)%tot(ly)%c
             soil1(ihru)%hp(ly)%n = soil1(ihru)%hp(ly)%c / 10.                   !assume 10:1 C:N ratio
-            soil1(ihru)%hp(ly)%p = soil1(ihru)%hp(ly)%c / 80.                   !assume 80:1 C:P ratio
+            soil1(ihru)%hp(ly)%p = soil1(ihru)%hp(ly)%c / cp_hp                   !C:P from phosphorus.bsn (default 80)
               
             !!initialize slow humus pool
             soil1(ihru)%hs(ly)%m = humus_share * org_frac%frac_hum_slow * soil1(ihru)%tot(ly)%m
             soil1(ihru)%hs(ly)%c = humus_share * org_frac%frac_hum_slow * soil1(ihru)%tot(ly)%c
             soil1(ihru)%hs(ly)%n = soil1(ihru)%hs(ly)%c / 10.                   !assume 10:1 C:N ratio
-            soil1(ihru)%hs(ly)%p = soil1(ihru)%hs(ly)%c / 80.                   !assume 80:1 C:P ratio
+            soil1(ihru)%hs(ly)%p = soil1(ihru)%hs(ly)%c / cp_hs                   !C:P from phosphorus.bsn (default 80)
           endif
               
           if (org_frac%mathers_method .eqv. .true.) then
@@ -189,8 +191,15 @@
 
             frac_hum_passive = mathers_stable_carbon_pct / soil(ihru)%phys(ly)%cbn  
 
-            if (frac_hum_passive > .96) then
-              frac_hum_passive = .96
+            !! mathers_fallback (carbon_init.bsn): Mathers stable C >= layer C means the layer is
+            !! outside the equation's range; use the carbon.bsn fractions instead of the cap
+            if (mathers_fallback .and. frac_hum_passive >= 1.0) then
+              frac_hum_passive = org_frac%frac_hum_passive
+              mathers_stable_carbon_pct = frac_hum_passive * soil(ihru)%phys(ly)%cbn
+            end if
+
+            if (frac_hum_passive > passive_cap) then
+              frac_hum_passive = passive_cap
               mathers_stable_carbon_pct = frac_hum_passive * soil(ihru)%phys(ly)%cbn !recalculate because of reduction in hp_cbn_frac 
               !! subtract frac_litter so microb + hp + hs + (meta+str) == tot.
               !! hp is the Mathers regression prediction and must NOT be scaled, so the litter
@@ -199,6 +208,8 @@
             else
               frac_hum_slow = 1.0 - frac_hum_passive - org_frac%frac_hum_microb - org_frac%frac_litter
             endif
+            !! seq_excl_litter: slow = 1 - passive - microbial (litter is added on top below)
+            if (seq_excl_litter) frac_hum_slow = 1.0 - frac_hum_passive - org_frac%frac_hum_microb
 
             mathers_stable_carbon_frac = mathers_stable_carbon_pct/100.0
 
@@ -206,18 +217,18 @@
             soil1(ihru)%microb(ly)%m = org_frac%frac_hum_microb * soil1(ihru)%tot(ly)%m
             soil1(ihru)%microb(ly)%c = org_frac%frac_hum_microb * soil1(ihru)%tot(ly)%c
             soil1(ihru)%microb(ly)%n = soil1(ihru)%microb(ly)%c / 8.
-            soil1(ihru)%microb(ly)%p = soil1(ihru)%microb(ly)%c / 80.
+            soil1(ihru)%microb(ly)%p = soil1(ihru)%microb(ly)%c / cp_bm
 
             soil1(ihru)%hp(ly)%c = mathers_stable_carbon_frac * tot_mass
             soil1(ihru)%hp(ly)%m = soil1(ihru)%hp(ly)%c / 0.58
             soil1(ihru)%hp(ly)%n = soil1(ihru)%hp(ly)%c / 10.                   !assume 10:1 C:N ratio
-            soil1(ihru)%hp(ly)%p = soil1(ihru)%hp(ly)%c / 80.                   !assume 80:1 C:P ratio
+            soil1(ihru)%hp(ly)%p = soil1(ihru)%hp(ly)%c / cp_hp                   !C:P from phosphorus.bsn (default 80)
 
             !! Recalculate humus_slow_fraction based on the fact that the
             soil1(ihru)%hs(ly)%m = frac_hum_slow * soil1(ihru)%tot(ly)%m
             soil1(ihru)%hs(ly)%c = frac_hum_slow * soil1(ihru)%tot(ly)%c
             soil1(ihru)%hs(ly)%n = soil1(ihru)%hs(ly)%c / 10.                   !assume 10:1 C:N ratio
-            soil1(ihru)%hs(ly)%p = soil1(ihru)%hs(ly)%c / 80.                   !assume 80:1 C:P ratio
+            soil1(ihru)%hs(ly)%p = soil1(ihru)%hs(ly)%c / cp_hs                   !C:P from phosphorus.bsn (default 80)
 
           endif
 

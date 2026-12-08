@@ -1,0 +1,73 @@
+--- carbon_module.f90.29b	2026-11-29 19:44:12
++++ swatplus-main/src/carbon_module.f90	2026-11-29 19:44:12
+@@ -41,6 +41,7 @@
+       real :: org_to_hs = 0.
+       real :: surf_lig_k = 0.       !! jrc20261129a: surface-residue decay x exp(-k (lignin_abg - lig_ref)); 0 = off (CENTURY k ~3)
+       real :: surf_lig_ref = 0.12   !! reference aboveground lignin fraction (crop at lig_ref keeps plnt_decomp)
++      integer :: lyr_sorb = 0         !! jrc20261129c: 1 = microbial-C leaching in layers 2..n uses the layer-1 sorption (Kd) term
+       real :: surf_resp_frac = 0.   !! jrc20261128a: fraction of decomposed surface-residue C respired at the surface
+                                     !! (CENTURY surface-microbe respiration); rest -> layer-1 residue as before
+       logical :: mathers_fallback = .false. !! .true. = where Mathers stable C >= layer C (outside the
+--- carbon_init_read.f90.29b	2026-11-29 19:44:12
++++ swatplus-main/src/carbon_init_read.f90	2026-11-29 19:44:12
+@@ -4,11 +4,12 @@
+ !!      line 2: header   seq_excl_litter  passive_cap  mathers_fallback
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+-      use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref
++      use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+       real :: cap, ohs, srf, slk, slr
++      integer :: isorb
+       character(len=500) :: line
+       inquire (file="carbon_init.bsn", exist=i_exist)
+       if (i_exist) then
+@@ -22,8 +23,13 @@
+         ohs = org_to_hs
+         srf = surf_resp_frac
+         slk = surf_lig_k; slr = surf_lig_ref
+-        read (line, *, iostat=eof) iv, cap, ifb, ohs, srf, slk, slr   !! 6th-7th optional (jrc20261129a)
++        isorb = lyr_sorb
++        read (line, *, iostat=eof) iv, cap, ifb, ohs, srf, slk, slr, isorb   !! 8th optional (jrc20261129c)
+         if (eof /= 0) then
++          isorb = lyr_sorb; slk = surf_lig_k; slr = surf_lig_ref
++          read (line, *, iostat=eof) iv, cap, ifb, ohs, srf, slk, slr   !! 6th-7th optional (jrc20261129a)
++        end if
++        if (eof /= 0) then
+           slk = surf_lig_k; slr = surf_lig_ref
+           read (line, *, iostat=eof) iv, cap, ifb, ohs, srf, slk
+         end if
+@@ -62,6 +68,7 @@
+         if (srf >= 0. .and. srf < 1.) surf_resp_frac = srf
+         if (slk >= 0.) surf_lig_k = slk
+         if (slr > 0. .and. slr < 1.) surf_lig_ref = slr
++        if (isorb == 0 .or. isorb == 1) lyr_sorb = isorb
+       else
+         !! absent file -> suite ("universal") settings used at every test site (2026-11-21):
+         !! 1 0.96 0 0. A carbon_init.bsn file, when present, is read exactly as before.
+@@ -70,6 +77,7 @@
+       end if
+       write (9001,'(a,l3,a,f6.3,a,l3)') " carbon init options seq_excl_litter: ", seq_excl_litter, &
+            "  passive_cap: ", passive_cap, "  mathers_fallback: ", mathers_fallback
++      write (9001,'(a,i2)') " carbon init option lyr_sorb (layer 2..n microbial-C leaching sorption): ", lyr_sorb
+       write (9001,'(a,f6.3,a,f6.3)') " carbon init option surf_lig_k (surface decay x exp(-k(lig-ref))): ", surf_lig_k, &
+            "  surf_lig_ref: ", surf_lig_ref
+       write (9001,'(a,f6.3)') " carbon init option surf_resp_frac (surface-residue C respired at the surface): ", surf_resp_frac
+--- nut_orgnc2.f90.29b	2026-11-29 19:44:12
++++ swatplus-main/src/nut_orgnc2.f90	2026-11-29 19:44:12
+@@ -161,8 +161,11 @@
+         if (c_microb_perc >=.01) then
+           flo_tot = soil(j)%ly(ly)%prk + soil(j)%ly(ly)%flat
+           if (flo_tot > 0.) then
+-            c_vert = c_microb_perc * (1. - EXP(-flo_tot / (soil(j)%phys(ly)%por *         &
+-                                       soil(j)%phys(ly)%thick - soil(j)%phys(ly)%wpmm)))
++            flo_loss_co = soil(j)%phys(ly)%por * soil(j)%phys(ly)%thick - soil(j)%phys(ly)%wpmm
++            !! jrc20261129c: optional sorption (Kd = 1e-4 koc * layer C) as in layer 1 and in EPIC
++            if (lyr_sorb == 1) flo_loss_co = flo_loss_co + .0001 * cb_wtr_coef%prmt_21 *          &
++                (soil1(j)%str(ly)%c + soil1(j)%meta(ly)%c + soil1(j)%hp(ly)%c + soil1(j)%hs(ly)%c + c_microb_perc)
++            c_vert = c_microb_perc * (1. - EXP(-flo_tot / flo_loss_co))
+           end if
+         end if
+         soil(j)%ly(ly)%latc = c_vert * (soil(j)%ly(ly)%flat/(soil(j)%ly(ly)%prk +         &

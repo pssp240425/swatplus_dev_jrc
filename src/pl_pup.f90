@@ -35,6 +35,7 @@
       use output_landscape_module
       use utils
 
+      use p_balance_module, only : pbal_add, pb_uptake
       implicit none
       
       external :: nuts
@@ -44,13 +45,16 @@
       real :: root_depth = 0.  !mm        |root depth
       real :: soil_depth = 0.  !mm        |soil layer depth
       real :: uapl = 0.      !kg P/ha   |amount of phosphorus removed from layer
+      real :: pl_up = 0.     !kg P/ha   |P taken up by this plant today
       real :: upmx = 0.      !kg P/ha   |maximum amount of phosphorus that can be
                              !          |removed from the soil layer
      
       j = ihru
 
       pcom(j)%plstr(ipl)%strsp = 1.
-      hnb_d(j)%puptake = 0.
+      !! hnb_d(j)%puptake is zeroed once per day in hru_control (zeroing it here kept
+      !! only the last plant's uptake in multi-plant HRUs)
+      pl_up = 0.
       if (uapd(ipl) < 1.e-6) return
 
       !! find depth of soil layer the roots are into
@@ -68,11 +72,14 @@
         soil_depth = soil(j)%phys(l)%d
         if (root_depth < soil_depth) exit
         upmx = uapd(ipl) * rto_solp * (1. - Exp_w(-bsn_prm%p_updis * soil_depth / root_depth)) / uptake%p_norm
-        uapl = Min(upmx - pplnt(j), soil1(j)%mp(l)%lab)
-        pplnt(j) = pplnt(j) + uapl
+        !! D8 fix: use this plant's own running uptake (pl_up), not pplnt(j), which also
+        !! held earlier plants' uptake; never return P to the soil (uapl >= 0)
+        uapl = Max(0., Min(upmx - pl_up, soil1(j)%mp(l)%lab))
+        pl_up = pl_up + uapl
         soil1(j)%mp(l)%lab = soil1(j)%mp(l)%lab - uapl
+        call pbal_add (j, l, pb_uptake, uapl)
       end do
-      if (pplnt(j) < 0.) pplnt(j) = 0.
+      pplnt(j) = pl_up        !! this plant's uptake today
 
       pl_mass(j)%tot(ipl)%p = pl_mass(j)%tot(ipl)%p + pplnt(j)
       pl_mass(j)%ab_gr(ipl)%p = pl_mass(j)%ab_gr(ipl)%p + pplnt(j) * (1. - pcom(j)%plg(ipl)%root_frac)

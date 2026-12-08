@@ -1,0 +1,150 @@
+--- ../../carbon_module.f90.04a	2026-12-04 21:42:37
++++ carbon_module.f90	2026-12-04 21:42:38
+@@ -46,6 +46,10 @@
+       integer :: soil_rsd_decay = 0   !! 1 = buried residue decays at a rate (plnt_decomp x C:N/C:P x temp/water) instead of
+                                       !!     moving to litter in full each day; 0 = as before
+       integer :: mix_fix = 0          !! jrc20261130c: 1 = mass-conserving residue mixing in tillage and biomix
++      real :: csat_mult = 0.          !! jrc20261204b: saturating humification; 0 = off. C_sat (kg C/ha) = csat_mult x
++                                      !! (4.09 + 0.37 x fine %) g C/kg x layer soil mass (Hassink 1997), fine = clay + csat_silt x silt;
++                                      !! new hs/hp formation x (1 - (hs + hp)/C_sat), the rest respired
++      real :: csat_silt = 0.5         !! jrc20261204b: share of USDA silt counted in the < 20 um fraction
+       real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
+                                       !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
+       real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)
+--- ../../carbon_init_read.f90.04a	2026-12-04 21:42:37
++++ carbon_init_read.f90	2026-12-04 21:42:38
+@@ -5,7 +5,7 @@
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
+-        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac
++        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -98,6 +98,10 @@
+             read (line(15:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) soil_rsd_decay = isorb
+           else if (line(1:7) == "mix_fix") then
+             read (line(8:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) mix_fix = isorb
++          else if (line(1:9) == "csat_mult") then
++            read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) csat_mult = srf
++          else if (line(1:9) == "csat_silt") then
++            read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) csat_silt = srf
+           else if (line(1:13) == "abg_resp_frac") then
+             read (line(14:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) abg_resp_frac = srf
+           else if (line(1:14) == "soil_resp_frac") then
+@@ -109,6 +113,7 @@
+       end if
+       write (9001,'(a,i2,a,i2,a,f6.3,a,i2)') " carbon opts: abco2_file ", abco2_file, "  soil_rsd_decay ", soil_rsd_decay, &
+            "  soil_resp_frac ", soil_resp_frac, "  mix_fix ", mix_fix
++      write (9001,'(a,2f7.3)') " carbon opts: csat_mult, csat_silt (saturating humification; 0 = off) ", csat_mult, csat_silt
+       write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
+       return
+       end subroutine carbon_init_read
+--- ../../cbn_zhang2.f90.04a	2026-12-04 21:42:37
++++ cbn_zhang2.f90	2026-12-04 21:43:36
+@@ -126,6 +126,7 @@
+        integer :: cf_lyr         !                     |which layer of coefs to use in carbon_coef.cbn
+        real :: soil_lyr_thickness !mm
+        real :: sol_mass = 0.     !                     |
++       real :: fsat = 1., csat = 0., excs = 0., excb = 0.   !! jrc20261204b saturating humification
+        real :: sol_min_n = 0.    !                     |
+        real :: fc = 0.           !mm H2O               |amount of water available to plants in soil layer at field capacity (fc - wp),Index:(layer,HRU)
+        real :: wc = 0.           !none                 |scaling factor for soil water impact on daily
+@@ -798,11 +799,20 @@
+               !! only THEIR share - lignin to s2, non-lignin to s1 - or the n carried by
+               !! the respired c is counted twice. swat-c keeps these as separate array
+               !! elements, CO2FSTR(k,LIG,j) and CO2FSTR(k,NONLIG,j).
+-              org_flux%co2fstr = .3 * lslcta
++              !! jrc20261204b: saturating humification - new slow/passive humus formed from structural lignin and
++              !! microbial biomass x fsat = 1 - (hs + hp) / C_sat; the excess is respired (CO2, with its N and P)
++              fsat = 1.; excs = 0.; excb = 0.
++              if (csat_mult > 0.) then
++                csat = csat_mult * (4.09 + 0.37 * (soil(j)%phys(k)%clay + csat_silt * soil(j)%phys(k)%silt)) * sol_mass / 1000.
++                if (csat > 1.e-6) fsat = Max(0., Min(1., 1. - (soil1(j)%hs(k)%c + soil1(j)%hp(k)%c) / csat))
++                excs = (1. - fsat) * .7 * lslcta
++                excb = (1. - fsat) * bmcta * (1. - org_allo(cf_lyr)%abco2)
++              end if
++              org_flux%co2fstr = .3 * lslcta + excs
+               org_flux%co2fstr = org_flux%co2fstr + org_allo(cf_lyr)%a1co2 * lslncta
+               
+               org_flux%cfstrs1 = a1 * lslncta
+-              org_flux%cfstrs2 = .7 * lslcta
++              org_flux%cfstrs2 = .7 * lslcta * fsat
+               
+               lmcta = min(soil1(j)%meta(k)%c, lmcta)
+               org_flux%co2fmet = org_allo(cf_lyr)%a1co2 * lmcta
+@@ -810,7 +820,7 @@
+               
+               org_flux%cfmets1 = a1 * lmcta
+               
+-              org_flux%co2fs1 = org_allo(cf_lyr)%abco2 * bmcta
++              org_flux%co2fs1 = org_allo(cf_lyr)%abco2 * bmcta + excb
+               org_flux%co2fs2 = org_allo(cf_lyr)%asco2 * hscta
+               org_flux%co2fs3 = org_allo(cf_lyr)%apco2 * hpcta
+               
+@@ -857,16 +867,16 @@
+               !!transformation processes from lignin structural (str) and metabolic (met) and  pools to s2 (slow humus)
+ 
+                       !!str (structural litter) to s2 (slow humus)
+-                      org_flux%cfstrs2 = .7 * lslcta              
++                      org_flux%cfstrs2 = .7 * lslcta * fsat
+                       call nut_np_flow (&
+                              soil1(j)%str(k)%c, soil1(j)%str(k)%n,       & !input
+                              1/org_ratio%nchs, org_flux%cfstrs2,         & !input
+-                             .3 * lslcta,                                & !input  lignin co2 share only
++                             .3 * lslcta + excs,                                & !input  lignin co2 share only
+                              org_flux%efstrs2, org_flux%immstrs2,        & !output
+                              org_flux%mnrstrs2)                          !output              
+                       
+                       !!s1 (microbial biomass)to s2 (slow humus)
+-                      org_flux%cfs1s2 = bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2)                
++                      org_flux%cfs1s2 = bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2) * fsat                
+                       call nut_np_flow (&
+                             soil1(j)%microb(k)%c, soil1(j)%microb(k)%n,     & !input
+                             1/org_ratio%nchs, org_flux%cfs1s2,              & !input
+@@ -879,7 +889,7 @@
+               !!transformation processes from lignin structural (str) and metabolic (met) and  pools to s2 (slow humus)
+                           
+                       !!s1 (microbial biomass) to s3 (passive humus)
+-                      org_flux%cfs1s3 = bmcta * org_allo(cf_lyr)%abp              
++                      org_flux%cfs1s3 = bmcta * org_allo(cf_lyr)%abp * fsat              
+ 
+                       call nut_np_flow (&
+                             soil1(j)%microb(k)%c, soil1(j)%microb(k)%n,      & !input
+@@ -923,7 +933,7 @@
+               call nut_np_flow (soil1(j)%str(k)%c, soil1(j)%str(k)%p, cp_bm, org_flux%cfstrs1,       &
+                                 org_allo(cf_lyr)%a1co2 * lslncta, pfstrs1, pistrs1, pmstrs1)
+               call nut_np_flow (soil1(j)%str(k)%c, soil1(j)%str(k)%p, cp_hs, org_flux%cfstrs2,       &
+-                                .3 * lslcta, pfstrs2, pistrs2, pmstrs2)
++                                .3 * lslcta + excs, pfstrs2, pistrs2, pmstrs2)
+               call nut_np_flow (soil1(j)%microb(k)%c, soil1(j)%microb(k)%p, cp_hs, org_flux%cfs1s2,  &
+                                 org_flux%co2fs1, pfs1s2, pis1s2, pms1s2)
+               call nut_np_flow (soil1(j)%microb(k)%c, soil1(j)%microb(k)%p, cp_hp, org_flux%cfs1s3,  &
+@@ -1013,7 +1023,7 @@
+                   soil1(j)%microb(k)%c = soil1(j)%microb(k)%c - bmcta + x3
+ 
+                   !!!================================= 
+-                  org_con%x1 = .7 * lslcta + bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2)
++                  org_con%x1 = (.7 * lslcta + bmcta * (1. - org_allo(cf_lyr)%abp - org_allo(cf_lyr)%abco2)) * fsat
+                   !!x1 = amount of c transformed from  lignin structural and metabolic pools into slow humus             
+                   df4 = hsnta - org_ratio%nchs * org_con%x1               
+                   !!df4 is the supply of n during slow humus decomposition (hsnta) - demand of n to meet the transformaitons of lignin structural and metabolic pools 
+@@ -1021,7 +1031,7 @@
+                   soil1(j)%hs(k)%c = soil1(j)%hs(k)%c - hscta + org_con%x1
+ 
+                   !!!=================================
+-                  org_con%x1 = hscta * org_allo(cf_lyr)%asp + bmcta * org_allo(cf_lyr)%abp
++                  org_con%x1 = hscta * org_allo(cf_lyr)%asp + bmcta * org_allo(cf_lyr)%abp * fsat
+                   !!x1 = amount of c transformed from  s1 (microbial biomass) into s3 (passive humus)
+                   df5 = hpnta - org_ratio%nchp * org_con%x1
+                   !!df5 is the supply of n during passive humus decomposition (hpnta) - demand of n to meet the transformaitons of microbial biomass 
+@@ -1123,7 +1133,7 @@
+               !!===============================
+               !!soil rspc for layer k
+               rspc = .3 * lslcta + org_allo(cf_lyr)%a1co2 * (lslncta + lmcta) + org_allo(cf_lyr)%abco2 * bmcta + org_allo(cf_lyr)%asco2 * hscta + &
+-                     org_allo(cf_lyr)%apco2 * hpcta
++                     org_allo(cf_lyr)%apco2 * hpcta + excs + excb
+               !!rspc_da is accounting variable summarizing co2 emissions from all soil layers
+               hsc_d(j)%rsp_c = hsc_d(j)%rsp_c +  rspc 
+ 

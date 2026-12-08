@@ -1,0 +1,63 @@
+--- /private/tmp/claude-501/-Users-jackcarlson-Desktop-SWAT-Metrics/ada4cbc1-e3f7-4e00-a461-25b6fe62a7cb/scratchpad/hydro_opts_module.02d.f90	2026-12-03 08:03:57
++++ swatplus-main/src/hydro_opts_module.f90	2026-12-03 08:03:57
+@@ -42,6 +42,10 @@
+ !!    With both till_tex and till_ksat the two factors multiply. No till_* line = factor 1 (02b behaviour).
+ !!        cn2_eff = cn2_base + fb*cn_b - fr*cn_res*cov - fo*cn_rough*rough - fc*cn_cons*cons
+ !!    Each HRU's fines, kmin and factor are echoed in diagnostics.out ('hydro till soil').
++!!
++!!    jrc20261203a: smoothing. 'cn_lag d' (days, default 0 = off) passes the daily CN2 target through a first-order
++!!    lag:  cn_s = cn_s + (target - cn_s) * (1 - exp(-1/d)),  so tillage, harvest residue and cnup steps arrive
++!!    gradually (63 % after d days) instead of in one day. The first day starts at the target.
+ 
+       implicit none
+ 
+@@ -53,8 +57,9 @@
+       real :: rough_p = 60.           !! mm effective rain for roughness to decay by 1/e
+       real :: cn_cons = 4.            !! CN points for a fully undisturbed (long no-till) surface
+       real :: cons_tau = 3.           !! yr, rebuild time constant of the undisturbed-surface status
++      real :: cn_lag = 0.             !! days, first-order lag on the CN2 target (0 = off)
+ 
+-      real, dimension (:), allocatable :: cn2_base, cn_last, rough_st, cons_st
++      real, dimension (:), allocatable :: cn2_base, cn_last, rough_st, cons_st, cn_sm
+ 
+       !! jrc20261202c: tillage effect by soil
+       real :: cn_b = 0.                                !! CN points added to the base in dynamic mode
+@@ -126,6 +131,7 @@
+           case ("rough_p");  if (x > 0.) rough_p = x
+           case ("cn_cons");  if (x >= 0. .and. x <= 40.) cn_cons = x
+           case ("cons_tau"); if (x > 0.) cons_tau = x
++          case ("cn_lag");   if (x >= 0. .and. x <= 365.) cn_lag = x
+           case ("tex_depth"); if (x > 0.) tex_depth = x
+           case ("tex_basis"); if (x == 0. .or. x == 1.) tex_basis = nint(x)
+           case ("cn_b");     if (x >= -20. .and. x <= 20.) cn_b = x
+@@ -136,6 +142,7 @@
+       end if
+       write (9001,'(a,i2,6(a,f7.3))') " hydro opts: dyn_cn ", dyn_cn, "  cn_res ", cn_res, "  cov_k ", cov_k, &
+            "  cn_rough ", cn_rough, "  rough_p ", rough_p, "  cn_cons ", cn_cons, "  cons_tau ", cons_tau
++      if (cn_lag > 0.) write (9001,'(a,f7.2)') " hydro opts cn_lag (days, lag on dynamic CN2): ", cn_lag
+       if (cov_live > 0.) write (9001,'(a,f7.3)') " hydro opts cov_live (living biomass weight in cover): ", cov_live
+       write (9001,'(a,i2)') " hydro opts texture basis (0 clay, 1 silt+clay): ", tex_basis
+       write (9001,'(a,8f7.3,a,2f7.1,a,2f6.1,a,f6.0)') " hydro opts texture (sand, clay; <0 = input): esco/epco/perco/cn3_swf ", &
+@@ -232,8 +239,8 @@
+       use hru_module, only : cn2
+       integer :: n
+       n = size(cn2)
+-      allocate (cn2_base(n), cn_last(n), rough_st(n), cons_st(n))
+-      cn2_base = 0.; cn_last = -99.; rough_st = 0.; cons_st = 0.
++      allocate (cn2_base(n), cn_last(n), rough_st(n), cons_st(n), cn_sm(n))
++      cn2_base = 0.; cn_last = -99.; rough_st = 0.; cons_st = 0.; cn_sm = -99.
+       end subroutine cn_dyn_alloc
+ 
+       subroutine cn_dyn_till (j, effmix)
+@@ -268,6 +275,11 @@
+       if (btest(till_terms, 3)) fb = f
+       cne = cn2_base(j) + fb * cn_b - fr * cn_res * cov - fo * cn_rough * rough_st(j) - fc * cn_cons * cons_st(j)
+       cne = max(35., min(98., cne))
++      if (cn_lag > 0.) then
++        if (cn_sm(j) < 0.) cn_sm(j) = cne
++        cn_sm(j) = cn_sm(j) + (cne - cn_sm(j)) * (1. - exp(-1. / cn_lag))
++        cne = cn_sm(j)
++      end if
+       if (abs(cne - cn2(j)) > 0.05) call curno (cne, j)
+       cn_last(j) = cn2(j)
+       rough_st(j) = rough_st(j) * exp(-max(0., precip_eff) / rough_p)

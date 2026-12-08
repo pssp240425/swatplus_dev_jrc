@@ -1,0 +1,88 @@
+--- a/src/carbon_module.f90	2026-12-05 09:19:02
++++ b/src/carbon_module.f90	2026-12-05 09:19:02
+@@ -49,6 +49,8 @@
+       real :: csat_mult = 0.          !! jrc20261204b: saturating humification; 0 = off. C_sat (kg C/ha) = csat_mult x
+                                       !! (4.09 + 0.37 x fine %) g C/kg x layer soil mass (Hassink 1997), fine = clay + csat_silt x silt;
+                                       !! new hs/hp formation x (1 - (hs + hp)/C_sat), the rest respired
++      integer :: till_pools = 0       !! jrc20261205a: 0 = tillage factor on all pools; 1 = slow + passive humus only
++                                      !! (aggregate breakdown, Kemanian 2011); litter and microbes get cs without till_eff
+       real :: csat_silt = 0.5         !! jrc20261204b: share of USDA silt counted in the < 20 um fraction
+       real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
+                                       !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
+--- a/src/carbon_init_read.f90	2026-12-05 09:19:02
++++ b/src/carbon_init_read.f90	2026-12-05 09:19:02
+@@ -5,7 +5,7 @@
+ !!      line 3: values   0|1              0.96         0|1     (2nd and 3rd optional)
+ !!    absent file -> default (0)
+       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
+-        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt
++        abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt, till_pools
+       implicit none
+       logical :: i_exist
+       integer :: iu, eof, iv, ifb
+@@ -98,6 +98,8 @@
+             read (line(15:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) soil_rsd_decay = isorb
+           else if (line(1:7) == "mix_fix") then
+             read (line(8:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) mix_fix = isorb
++          else if (line(1:10) == "till_pools") then
++            read (line(11:), *, iostat=eof) isorb; if (eof == 0 .and. (isorb == 0 .or. isorb == 1)) till_pools = isorb
+           else if (line(1:9) == "csat_mult") then
+             read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0.) csat_mult = srf
+           else if (line(1:9) == "csat_silt") then
+@@ -114,6 +116,7 @@
+       write (9001,'(a,i2,a,i2,a,f6.3,a,i2)') " carbon opts: abco2_file ", abco2_file, "  soil_rsd_decay ", soil_rsd_decay, &
+            "  soil_resp_frac ", soil_resp_frac, "  mix_fix ", mix_fix
+       write (9001,'(a,2f7.3)') " carbon opts: csat_mult, csat_silt (saturating humification; 0 = off) ", csat_mult, csat_silt
++      write (9001,'(a,i2)') " carbon opts: till_pools (1 = tillage factor on slow + passive humus only) ", till_pools
+       write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
+       return
+       end subroutine carbon_init_read
+--- a/src/cbn_zhang2.f90	2026-12-05 09:19:02
++++ b/src/cbn_zhang2.f90	2026-12-05 09:19:02
+@@ -126,7 +126,8 @@
+        integer :: cf_lyr         !                     |which layer of coefs to use in carbon_coef.cbn
+        real :: soil_lyr_thickness !mm
+        real :: sol_mass = 0.     !                     |
+-       real :: fsat = 1., csat = 0., excs = 0., excb = 0.   !! jrc20261204b saturating humification
++       real :: cs_lit = 0.   !! jrc20261205a combined factor for litter + microbes (no till_eff when till_pools = 1)
++      real :: fsat = 1., csat = 0., excs = 0., excb = 0.   !! jrc20261204b saturating humification
+        real :: sol_min_n = 0.    !                     |
+        real :: fc = 0.           !mm H2O               |amount of water available to plants in soil layer at field capacity (fc - wp),Index:(layer,HRU)
+        real :: wc = 0.           !none                 |scaling factor for soil water impact on daily
+@@ -459,6 +460,8 @@
+           
+           !! compute combined factor
+           org_con%cs = min(15., sqrt(org_con%cdg * org_con%sut) * 0.9* org_con%ox * org_con%till_eff) 
++          cs_lit = org_con%cs
++          if (till_pools == 1) cs_lit = min(15., sqrt(org_con%cdg * org_con%sut) * 0.9* org_con%ox)
+           
+           !! call denitrification (to use void and cdg factor)
+           !wdn = 0.
+@@ -543,23 +546,23 @@
+               org_allo(cf_lyr)%asp = max(.001, carbdb(cf_lyr)%hs_hp - .00009 * soil(j)%phys(k)%clay)
+               
+         !     potential transformations structural litter
+-              org_con%x1 = carbdb(cf_lyr)%str_rate * org_con%cs * exp(-3. * rlr)
++              org_con%x1 = carbdb(cf_lyr)%str_rate * cs_lit * exp(-3. * rlr)
+               org_tran%lsctp = org_con%x1 * soil1(j)%str(k)%c
+               org_tran%lslctp = org_tran%lsctp * rlr
+               org_tran%lslnctp = org_tran%lsctp * (1.-rlr)
+               org_tran%lsntp=org_con%x1 * soil1(j)%str(k)%n
+               
+         !     potential transformations metabolic litter
+-              org_con%x1 = carbdb(cf_lyr)%meta_rate * org_con%cs
++              org_con%x1 = carbdb(cf_lyr)%meta_rate * cs_lit
+               org_tran%lmctp = soil1(j)%meta(k)%c * org_con%x1
+               if (org_tran%lmctp <= 1.e-6) org_tran%lmctp = 0.
+               org_tran%lmntp = soil1(j)%meta(k)%n * org_con%x1
+               
+         !     potential transformations microbial biomass
+               if (k == 1) then
+-                org_con%x1 = carbdb(cf_lyr)%microb_top_rate * org_con%cs * xbm
++                org_con%x1 = carbdb(cf_lyr)%microb_top_rate * cs_lit * xbm
+               else
+-                org_con%x1 = carbdb(cf_lyr)%microb_rate * org_con%cs * xbm
++                org_con%x1 = carbdb(cf_lyr)%microb_rate * cs_lit * xbm
+               end if
+               org_tran%bmctp = soil1(j)%microb(k)%c * org_con%x1
+               org_tran%bmntp = soil1(j)%microb(k)%n * org_con%x1

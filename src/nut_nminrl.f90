@@ -43,6 +43,8 @@
       use plant_data_module
       use output_landscape_module, only : hnb_d
       
+      use p_balance_module, only : pbal_add, pb_mineral
+      use n_opts_module, only : denit_opt
       implicit none 
 
       integer :: j = 0      !none          |HRU number
@@ -85,7 +87,8 @@
       hnb_d(j)%act_sta_n = 0.
       hnb_d(j)%denit = 0.
       hnb_d(j)%rsd_nitorg_n = 0.
-      hnb_d(j)%rsd_laborg_p = 0.
+      !! rsd_laborg_p is zeroed in rsd_decomp (called just before); zeroing it here
+      !! erased the surface-residue P mineralization
 
       !! compute humus mineralization of organic soil pools 
       do k = 1, soil(j)%nly
@@ -140,6 +143,7 @@
           soil1(j)%mn(k)%no3 = soil1(j)%mn(k)%no3 + hmn
           soil1(j)%hsta(k)%p = soil1(j)%hsta(k)%p - hmp
           soil1(j)%mp(k)%lab = soil1(j)%mp(k)%lab + hmp
+          call pbal_add (j, k, pb_mineral, hmp)
           
           hnb_d(j)%act_nit_n = hnb_d(j)%act_nit_n + hmn
           hnb_d(j)%org_lab_p = hnb_d(j)%org_lab_p + hmp
@@ -190,13 +194,22 @@
           soil1(j)%hact(k)%n = soil1(j)%hact(k)%n + .2 * decomp%n
           soil1(j)%mp(k)%lab = soil1(j)%mp(k)%lab + .8 * decomp%p
           soil1(j)%hsta(k)%p = soil1(j)%hsta(k)%p + .2 * decomp%p
+          !! D5 fix: soil-residue P release was not reported
+          hnb_d(j)%rsd_laborg_p = hnb_d(j)%rsd_laborg_p + .8 * decomp%p
+          call pbal_add (j, k, pb_mineral, .8 * decomp%p)
           end do
 
           !!  compute denitrification
           wdn = 0.   
           if (i_sep(j) /= k .or. sep(isep)%opt  /= 1) then
             if (sut >= bsn_prm%sdnco) then
-              wdn = soil1(j)%mn(k)%no3 * (1.-Exp(-bsn_prm%cdn * cdg * soil1(j)%cbn(k) / 100.))
+              !! denit_opt = 2 (nitrogen.bsn): organic C in percent, as SWAT-C/SWAT2012
+              !! (denit_opt = 3, DayCent, is CENTURY-only; the static model treats it as 0)
+              if (denit_opt == 2) then
+                wdn = soil1(j)%mn(k)%no3 * (1.-Exp(-bsn_prm%cdn * cdg * soil1(j)%cbn(k)))
+              else
+                wdn = soil1(j)%mn(k)%no3 * (1.-Exp(-bsn_prm%cdn * cdg * soil1(j)%cbn(k) / 100.))
+              end if
             else
               wdn = 0.
             endif

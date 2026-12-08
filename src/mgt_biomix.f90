@@ -38,6 +38,8 @@
       use tillage_data_module
       use hru_module
       
+      use p_balance_module, only : pbal_mix_begin, pbal_mix_end
+      use carbon_module, only : mix_fix
       implicit none
       
       external :: mgt_tillfactor,  fcgd
@@ -55,6 +57,7 @@
       real :: emix_sum = 0.            !none           |sum used in computing weighted average mixing efficiency
       real :: dtil = 0.                !mm             |depth of mixing
       real :: frac_mixed = 0.          !               |
+      type (organic_mass), dimension(:), allocatable :: surf0   !! jrc20261130c: surface residue mixed in (once)
       real :: frac_non_mixed = 0.      !               |
       real, dimension(:), allocatable :: sol_mass    !              |mass of the soil layer
       real, dimension(:), allocatable :: sol_msm     !              |sol_mass mixed
@@ -71,6 +74,7 @@
       real :: consf                                   !             |soil layer consilidation factor
       logical :: bio_mix_event
 
+       call pbal_mix_begin (jj)     !! P balance: book redistribution as till_mix
       npmx = cs_db%num_pests
       bio_mix_event = .true.
       mix_mn = mnz
@@ -251,7 +255,12 @@
 
               do ipl = 1, pcom(jj)%npl
                 ! sum up the amount mixed rsd in the soil from each plant in plant comunity
-                mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_dep(l) * avg_emix * soil1(jj)%pl(ipl)%rsd(l) 
+                if (mix_fix == 1) then
+              !! jrc20261130c: collect the mixed part of the layer (as every other pool); frac_dep x emix lost the rest
+              mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_mixed * soil1(jj)%pl(ipl)%rsd(l)
+            else
+            mix_org%rsd(ipl)= mix_org%rsd(ipl) + frac_dep(l) * avg_emix * soil1(jj)%pl(ipl)%rsd(l) 
+            end if
                 ! now add the amount of surface residue that is mixed into each layer.
                 ! surface residue is above-ground -> abg component
                 mix_org%surf_rsd = frac_dep(l) * avg_emix * pl_mass(jj)%abg_rsd(ipl)
@@ -259,6 +268,12 @@
               enddo
             end do
 
+            if (mix_fix == 1) then
+              allocate (surf0(pcom(jj)%npl))
+              do ipl = 1, pcom(jj)%npl
+                surf0(ipl) = avg_emix * pl_mass(jj)%abg_rsd(ipl)
+              end do
+            end if
             do l = 1, soil(jj)%nly
               if (l == lyr_exit) exit
               ! reconstitute each soil layer 
@@ -274,9 +289,11 @@
                 soil1(jj)%pl(ipl)%rsd(l) = frac_non_mixed * soil1(jj)%pl(ipl)%rsd(l) +        &
                                                             frac_dep(l) * mix_org%rsd(ipl)
                 ! subtract the amount of surface residue added to the soil from the surface residue.
+                if (mix_fix == 0) then
                 mix_org%surf_rsd = frac_dep(l) * avg_emix * pl_mass(jj)%abg_rsd(ipl)
                 pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - mix_org%surf_rsd
                 pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - mix_org%surf_rsd
+                end if
               enddo
 
               soil1(jj)%hact(l) = frac_non_mixed * soil1(jj)%hact(l) + frac_dep(l) * mix_org%hact
@@ -304,6 +321,15 @@
               !  cs_soil(jj)%ly(l)%pest(k) = cs_soil(jj)%ly(l)%pest(k) * frac_non_mixed + smix(20+k) * frac_dep(l)
               !end do
             end do
+            if (mix_fix == 1) then
+              !! jrc20261130c: remove exactly what was mixed in (emix x surface residue, once); the per-layer subtraction
+              !! from the already-reduced residue removed less than was added and created surface residue at every pass
+              do ipl = 1, pcom(jj)%npl
+                pl_mass(jj)%abg_rsd(ipl) = pl_mass(jj)%abg_rsd(ipl) - surf0(ipl)
+                pl_mass(jj)%abg_rsd_tot = pl_mass(jj)%abg_rsd_tot - surf0(ipl)
+              end do
+              deallocate (surf0)
+            end if
             call mgt_tillfactor(jj,bio_mix_event,avg_emix,dtil)
           endif
         endif
@@ -313,5 +339,6 @@
       deallocate (sol_msn)
       deallocate (frac_dep)     
       deallocate (mix_org%rsd)
+      call pbal_mix_end (jj)
       return
       end subroutine mgt_biomix

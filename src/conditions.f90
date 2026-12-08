@@ -57,6 +57,11 @@
       real :: p_lab_tot = 0.
       real :: p_lab_ppm = 0.
       real :: rto = 0.
+      real :: rz_dep = 0.                     !mm        |jrc-irr: root-zone depth for sw_root
+      real :: rz_st = 0.                      !mm        |jrc-irr: root-zone soil water above wilting point
+      real :: rz_fc = 0.                      !mm        |jrc-irr: root-zone available water capacity
+      real :: rz_top = 0.                     !mm        |jrc-irr: depth to top of current layer
+      real :: rz_frac = 0.                    !none      |jrc-irr: rz_st / rz_fc
       character(len=1) :: pl_chk = ""
       
       d_tbl%act_hit = "y"
@@ -308,6 +313,34 @@
           end select
           
           call cond_real (ic, soil(ob_num)%sw, targ, idtbl)
+
+        !! jrc-irr: root-zone soil water as a fraction of the root-zone available water capacity
+        !!   (0 = wilting point, 1 = field capacity; > 1 when wetter than field capacity).
+        !!   Root zone = deepest current root depth of the growing plants (plg%root_dep),
+        !!   300 mm if no plant is growing; the bottom layer is counted by the fraction inside the root zone.
+        !!   Example: sw_root < 0.5  ->  more than 50 % of the root-zone available water depleted.
+        case ("sw_root")
+          ob_num = d_tbl%cond(ic)%ob_num
+          if (ob_num == 0) ob_num = ob_cur
+          rz_dep = 0.
+          do ipl = 1, pcom(ob_num)%npl
+            if (pcom(ob_num)%plcur(ipl)%gro == "y") rz_dep = Max (rz_dep, pcom(ob_num)%plg(ipl)%root_dep)
+          end do
+          if (rz_dep <= 0.) rz_dep = 300.
+          rz_dep = Min (rz_dep, soil(ob_num)%phys(soil(ob_num)%nly)%d)
+          rz_st = 0.
+          rz_fc = 0.
+          rz_top = 0.
+          do ly = 1, soil(ob_num)%nly
+            if (rz_top >= rz_dep) exit
+            rto = Min (1., (rz_dep - rz_top) / Max (1.e-6, soil(ob_num)%phys(ly)%d - rz_top))
+            rz_st = rz_st + rto * soil(ob_num)%phys(ly)%st
+            rz_fc = rz_fc + rto * soil(ob_num)%phys(ly)%fc
+            rz_top = soil(ob_num)%phys(ly)%d
+          end do
+          rz_frac = 1.
+          if (rz_fc > 1.e-6) rz_frac = rz_st / rz_fc
+          call cond_real (ic, rz_frac, d_tbl%cond(ic)%lim_const, idtbl)
             
         !julian day
         case ("jday")

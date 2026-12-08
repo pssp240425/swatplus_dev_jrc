@@ -43,6 +43,7 @@
       !! (500. / 25. / 5000. / 200.), exactly the literals they replace. Numerics-neutral.
       use carbon_module, only : hrc_d, cnr_cap, cnr_ref, cpr_cap, cpr_ref
       
+      use p_balance_module, only : pbal_add, pb_srsd_in
       implicit none 
 
       integer :: j = 0      !none          |HRU number
@@ -117,7 +118,10 @@
           soil1(j)%mn(1)%no3 = soil1(j)%mn(1)%no3 + .8 * decomp%n
           soil1(j)%hact(1)%n = soil1(j)%hact(1)%n + .2 * decomp%n
           soil1(j)%mp(1)%lab = soil1(j)%mp(1)%lab + .8 * decomp%p
-          soil1(j)%hact(1)%p = soil1(j)%hact(1)%p + .2 * decomp%p
+          !! D4 fix: humus share goes to hsta, the humus P pool that mineralizes and
+          !! erodes (hact%p was never mineralized or eroded, so P accumulated there)
+          soil1(j)%hsta(1)%p = soil1(j)%hsta(1)%p + .2 * decomp%p
+          call pbal_add (j, 1, pb_srsd_in, decomp%p)
           
           hrc_d(j)%rsd_surfdecay_c = hrc_d(j)%rsd_surfdecay_c + 0.42 * decomp%c
           hnb_d(j)%rsd_nitorg_n = hnb_d(j)%rsd_nitorg_n + .8 * decomp%n

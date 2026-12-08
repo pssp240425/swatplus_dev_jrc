@@ -1,0 +1,78 @@
+--- pl_graze.f90.29c	2026-11-29 21:04:09
++++ swatplus-main/src/pl_graze.f90	2026-11-29 21:04:36
+@@ -64,6 +64,7 @@
+       !! remove residue eaten - in proportion from each crop's surface residue pool
+       if (eat_rsd > 0. .and. pl_mass(j)%abg_rsd_tot%m > 1.e-6) then
+         rsd_frac = amin1 (1., eat_rsd / pl_mass(j)%abg_rsd_tot%m)
++        hpc_d(j)%grazeat_c = hpc_d(j)%grazeat_c + rsd_frac * pl_mass(j)%abg_rsd_tot%c   !! jrc20261129d: report C eaten
+         pl_mass(j)%abg_rsd_tot = orgz
+         do ipl = 1, pcom(j)%npl
+           pl_mass(j)%abg_rsd(ipl) = (1. - rsd_frac) * pl_mass(j)%abg_rsd(ipl)
+@@ -82,6 +83,7 @@
+         !! later we can add preferences - by animal type or simply by n and p content
+         eat_plant =  eat_live / pl_mass(j)%ab_gr_com%m
+         eat_plant = amin1 (eat_plant, 1.)
++        hpc_d(j)%grazeat_c = hpc_d(j)%grazeat_c + eat_plant * pl_mass(j)%ab_gr(ipl)%c   !! jrc20261129d: report C eaten
+         
+         !! remove biomass and organics from plant pools
+         !! update remaining plant organic pools
+@@ -129,7 +131,9 @@
+         if (graze%eat > 0.) man_scale = (eat_live + eat_rsd) / graze%eat
+         manure_kg = graze%manure * man_scale
+         if (manure_kg > 0. .and. it > 0) then
++          man_c_applied = 0.
+           call pl_manure (manure_db(it)%iorg_min, manure_kg, 1.0)   !! manure_om record of this manure
++          hsc_d(j)%man_graz_c = hsc_d(j)%man_graz_c + man_c_applied   !! jrc20261129d: report manure C returned
+           !! grazing manure N and P for the grazn/grazp landscape output
+           grazn = manure_kg * (manure_om(it)%forgn + manure_om(it)%fminn)
+           grazp = manure_kg * (manure_om(it)%forgp + manure_om(it)%fminp)
+--- mgt_sched.f90.29c	2026-11-29 21:04:09
++++ swatplus-main/src/mgt_sched.f90	2026-11-29 21:04:36
+@@ -21,6 +21,7 @@
+       use aquifer_module
+       
+       use n_opts_module, only : cur_inject_dep
++      use carbon_module, only : hsc_d, man_c_applied   !! jrc20261129d
+       implicit none
+       
+       external :: cs_fert, cs_fert_wet, curno, mgt_harvbiomass, mgt_harvgrain, mgt_harvresidue, &
+@@ -413,7 +414,9 @@
+               !! or the empty record 0 when the name was not found)
+               if (ifrt > 0) then
+                 cur_inject_dep = chemapp_db(ifertop)%inject_dep
++                man_c_applied = 0.
+                 call pl_manure (manure_db(ifrt)%iorg_min, frt_kg, chemapp_db(ifertop)%surf_frac)
++                hsc_d(j)%man_app_c = hsc_d(j)%man_app_c + man_c_applied   !! jrc20261129d: report manure C applied
+               else
+                 cur_inject_dep = chemapp_db(ifertop)%inject_dep
+                 call pl_manure (0, frt_kg, chemapp_db(ifertop)%surf_frac)
+@@ -457,8 +460,9 @@
+             grz_dbid(j) = mgt%op1     !! remember this HRU's grazeop_db index for the daily graze loop
+ 
+             if (pco%mgtout == "y") then
++              !! jrc20261129d: plant_bioms column = community aboveground biomass (was pl_mass%tot of slot op2, 0 -> 1)
+               write (2612, *) j, time%yrc, time%mo, time%day_mo, mgt%op_char, "    GRAZE ",     &
+-                phubase(j), pcom(j)%plcur(ipl)%phuacc, soil(j)%sw,pl_mass(j)%tot(ipl)%m,        &
++                phubase(j), pcom(j)%plcur(ipl)%phuacc, soil(j)%sw,pl_mass(j)%ab_gr_com%m,       &
+                 pl_mass(j)%abg_rsd_tot%m, sol_sumno3(j), sol_sumsolp(j), grazeop_db(mgt%op1)%eat,   &
+                 grazeop_db(mgt%op1)%manure
+             endif
+--- pl_manure.f90.29c	2026-11-29 21:04:09
++++ swatplus-main/src/pl_manure.f90	2026-11-29 21:04:09
+@@ -21,7 +21,7 @@
+       use p_balance_module, only : pbal_add, pb_fert_min, pb_fert_org
+       use plant_module, only : pcom
+       use n_opts_module, only : fert_layer_fracs, cur_inject_dep
+-      use carbon_module, only : org_to_hs
++      use carbon_module, only : org_to_hs, man_c_applied
+       use p_balance_module, only : nbal_add, nb_fert_min, nb_fert_org
+       use n_opts_module, only : nh4_tag_add, k2_manure_mult
+       implicit none 
+@@ -120,6 +120,7 @@
+         !! without C, and metabolic N used org_c x rtof x forgn x meta_fr (dimensionally wrong).
+         if (bsn_cc%cswat == 2) then
+           org_c = fr_mass * manure_om(ifrt)%fcbn
++          man_c_applied = man_c_applied + org_c   !! jrc20261129d: reported by the caller (manu / graz)
+           org_n = fr_mass * manure_om(ifrt)%forgn
+           org_p = fr_mass * manure_om(ifrt)%forgp
+           !! org_to_hs (carbon_init.bsn): direct-to-humus share; default 1 - rtof

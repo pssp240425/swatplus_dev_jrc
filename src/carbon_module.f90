@@ -16,6 +16,59 @@
       real :: cpr_cap    = 5000.   !! none    |upper cap on residue C:P ratio before computing decomp factor
       real :: cpr_ref    = 200.    !! none    |reference C:P ratio where decomp factor equals 1
 
+      !! CENTURY (cswat = 2) phosphorus cycling - read from the optional file phosphorus.bsn
+      !! (see p_parm_read). The C:P ratios are those of the material ENTERING each pool;
+      !! P is moved with every C transfer and immobilized from labile P when the donor is
+      !! P-poor. Defaults equal the C:P used to initialize these pools in soil_nutcarb_init.
+      real :: cp_bm = 80.          !! none    |C:P of material entering microbial biomass (s1)
+      real :: cp_hs = 80.          !! none    |C:P of material entering slow humus (s2)
+      real :: cp_hp = 80.          !! none    |C:P of material entering passive humus (s3)
+      logical :: p_limit_decomp = .true.  !! .true. = labile P shortage slows decomposition
+                                          !! of the pools that need P (as N already does)
+      logical :: lat_solp_on = .true.     !! .true. = dissolved labile P leaves in lateral flow
+
+      !! CENTURY initialization convention - read from the optional file carbon_init.bsn
+      !! .false. (default) = soils.sol carbon is TOTAL soil C; the litter share (init_litter)
+      !!                     is taken out of it (out of the slow pool on the Mathers path)
+      !! .true.            = soils.sol carbon is SEQUESTERED C (microbial + slow + passive);
+      !!                     slow = 1 - passive - microbial, and litter is added on top
+      logical :: seq_excl_litter = .false.
+      !! Mathers passive-pool options (carbon_init.bsn, optional 2nd and 3rd values)
+      real :: passive_cap = 0.96          !! frac |upper limit on Mathers passive fraction of layer C
+      !! CENTURY: fraction of applied manure / organic fertilizer organic matter that goes directly
+      !! to slow humus (carbon_init.bsn 4th value); the rest goes to metabolic/structural litter.
+      !! 0 (default) = all to litter (CENTURY/DayCent practice); < 0 = use 1 - rtof (rtof = 0.5)
+      real :: org_to_hs = 0.
+      real :: surf_lig_k = 0.       !! jrc20261129a: surface-residue decay x exp(-k (lignin_abg - lig_ref)); 0 = off (CENTURY k ~3)
+      real :: surf_lig_ref = 0.12   !! reference aboveground lignin fraction (crop at lig_ref keeps plnt_decomp)
+      !! jrc20261130a options (optional file carbon_opts.bsn, 'key value' lines; absent = off):
+      integer :: abco2_file = 0       !! 1 = use carbon_lyr.bsn abco2 in every layer (0 = layers 2..n: 0.17 + 0.0068 sand %)
+      integer :: soil_rsd_decay = 0   !! 1 = buried residue decays at a rate (plnt_decomp x C:N/C:P x temp/water) instead of
+                                      !!     moving to litter in full each day; 0 = as before
+      integer :: mix_fix = 0          !! jrc20261130c: 1 = mass-conserving residue mixing in tillage and biomix
+      real :: csat_mult = 0.          !! jrc20261204b: saturating humification; 0 = off. C_sat (kg C/ha) = csat_mult x
+                                      !! (4.09 + 0.37 x fine %) g C/kg x layer soil mass (Hassink 1997), fine = clay + csat_silt x silt;
+                                      !! new hs/hp formation x (1 - (hs + hp)/C_sat), the rest respired
+      integer :: till_pools = 0       !! jrc20261205a: 0 = tillage factor on all pools; 1 = slow + passive humus only
+                                      !! (aggregate breakdown, Kemanian 2011); litter and microbes get cs without till_eff
+      real :: dom_frac = 0.           !! jrc20261205b: two-pathway surface residue (Cotrufo et al. 2015). Share of decomposed
+                                      !! surface-residue C taken by the dissolved / microbial route straight to layer-1 slow
+                                      !! humus (mineral-associated); 0 = off. N and P at the layer-1 slow-humus ratios
+                                      !! (N from the residue first, then layer-1 nitrate; P from the residue only)
+      real :: dom_jmax = 0.           !! jrc20261205b: saturating cap on that route (kg C/ha/d, all residue pools together):
+                                      !! J = dom_jmax * x / (dom_k + x), x = dom_frac * decomposed C; 0 = no cap (J = x)
+      real :: dom_k = 0.              !! jrc20261205b: half-saturation (kg C/ha/d); 0 = dom_jmax
+      real :: csat_silt = 0.5         !! jrc20261204b: share of USDA silt counted in the < 20 um fraction
+      real :: abg_resp_frac = 0.      !! jrc20261204a: fraction of ABOVE-GROUND-derived residue C respired as it enters litter
+                                      !! (shoot vs root retention; surface + tilled-in shoot C; roots and manure untouched)
+      real :: soil_resp_frac = 0.     !! fraction of decomposed buried-residue C respired before it reaches litter (bacteria)
+      real :: man_c_applied = 0.      !! jrc20261129d: organic C added by the last pl_manure call(s) (kg C/ha), for reporting
+      integer :: lyr_sorb = 0         !! jrc20261129c: 1 = microbial-C leaching in layers 2..n uses the layer-1 sorption (Kd) term
+      real :: surf_resp_frac = 0.   !! jrc20261128a: fraction of decomposed surface-residue C respired at the surface
+                                    !! (CENTURY surface-microbe respiration); rest -> layer-1 residue as before
+      logical :: mathers_fallback = .false. !! .true. = where Mathers stable C >= layer C (outside the
+                                          !! equation's range) use carbon.bsn init_passive / init_slow
+
       !! number of soil layers to include in per-layer carbon outputs.
       !! if carbon_layers.prt is supplied it sets this explicitly; otherwise it
       !! defaults to the largest soil layer count across all HRUs (set in

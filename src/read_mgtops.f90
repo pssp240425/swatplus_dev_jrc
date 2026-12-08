@@ -124,6 +124,20 @@
               exit
             endif
           end do
+          !! fallback: schedules that name the manure_om.frt record (org_min) instead of the
+          !! manure.frt name; without this the operation silently applied an empty manure
+          if (sched(isched)%mgt_ops(iop)%op1 == 0) then
+            do idb = 1, db_mx%manureparm
+              if (sched(isched)%mgt_ops(iop)%op_char == manure_db(idb)%org_min) then
+                sched(isched)%mgt_ops(iop)%op1 = idb
+                write (9001,*) "NOTE: manure op ", trim(sched(isched)%mgt_ops(iop)%op_char),     &
+                  " matched manure_om name; using manure.frt record ", trim(manure_db(idb)%name)
+                exit
+              endif
+            end do
+            if (sched(isched)%mgt_ops(iop)%op1 == 0) write (9001,*) "WARNING: manure op ",       &
+              trim(sched(isched)%mgt_ops(iop)%op_char), " not found in manure.frt; no nutrients applied"
+          endif
           !xwalk application type with chemical application data base
           do idb = 1, db_mx%chemapp_db
             if (sched(isched)%mgt_ops(iop)%op_plant == chemapp_db(idb)%name) then
