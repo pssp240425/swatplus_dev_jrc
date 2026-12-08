@@ -1,0 +1,6 @@
+nitrogen.bsn: optional nitrogen-cycle switches (absent file = defaults) | jrc-n2o defaults 2026-11-23 (n2o_den_opt 1, k2 x1/8)
+denit_opt dnit_wfps_adj fert_inc_dep n2o_den_opt n2o_nit_opt k2_nit
+        4           1.0         150.           1           2   0.0025
+k2_hyd 0.000625 0.00125 0.0025 0.00375
+k2_fert anh_nh3 2.0
+k2_manure 1.5

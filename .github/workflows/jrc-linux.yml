@@ -1,0 +1,38 @@
+# jrc century-p: GNU Linux build + regression check against the Mac reference outputs (test/jrc).
+name: jrc Linux build and check
+
+on:
+  push:
+    branches: ['jrc/**']
+    tags: ['jrc*']
+  workflow_dispatch:
+
+jobs:
+  linux-gnu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: fortran-lang/setup-fortran@v1
+        id: setup-fortran
+        with:
+          compiler: gcc
+          version: 13
+      - name: Build
+        run: |
+          TAG="61.0.2.$(git describe --tags --always)"
+          cmake -B build -G "Unix Makefiles" -D CMAKE_Fortran_COMPILER=${{ env.FC }} -D TAG=$TAG -D CMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 4
+          ls -l build/swatplus-*; file build/swatplus-*
+      - name: Regression check (Gibbs CT, Shorter NT)
+        run: |
+          EXE=$(ls build/swatplus-* | grep -v '\.' | head -1 || ls build/swatplus-* | head -1)
+          WORK=$PWD/jrc_check bash test/jrc/run_check.sh "$EXE" | tee jrc_check.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swatplus-jrc-gnu-lin_x86_64
+          path: |
+            build/swatplus-*
+            jrc_check.txt

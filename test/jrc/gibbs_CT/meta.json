@@ -1,0 +1,254 @@
+{
+ "site": "gibbs",
+ "variant": "CT",
+ "y0": 1979,
+ "y1": 2010,
+ "spin_end": 1998,
+ "soil": "TiftonLS",
+ "cokey": 29152271,
+ "crops": [
+  "cots",
+  "pnut",
+  "rye",
+  "pmil"
+ ],
+ "exe": "swatplus-61.0.2.jrc20261123a-mac_arm64-Rel",
+ "cn_kind": "CT",
+ "op_counts": {
+  "1979": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1980": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1981": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1982": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1983": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1984": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1985": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1986": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1987": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1988": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1989": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1990": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1991": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1992": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1993": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1994": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1995": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1996": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1997": {
+   "till": 2,
+   "fert": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1998": {
+   "till": 2,
+   "plnt": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "1999": {
+   "manu": 1,
+   "till": 2,
+   "plnt": 2,
+   "irrm": 3,
+   "harv": 1,
+   "kill": 1
+  },
+  "2000": {
+   "kill_cover": 1,
+   "till": 3,
+   "manu": 1,
+   "plnt": 2,
+   "irrm": 5,
+   "harv": 1,
+   "kill": 1
+  },
+  "2001": {
+   "kill_cover": 1,
+   "till": 3,
+   "manu": 1,
+   "plnt": 2,
+   "irrm": 11,
+   "harv": 1,
+   "kill": 1
+  },
+  "2002": {
+   "kill_cover": 1,
+   "manu": 1,
+   "till": 4,
+   "plnt": 2,
+   "irrm": 8,
+   "harv": 1,
+   "kill": 1
+  },
+  "2003": {
+   "kill_cover": 1,
+   "till": 2,
+   "plnt": 2,
+   "irrm": 1,
+   "harv": 1,
+   "kill": 1
+  },
+  "2004": {
+   "kill_cover": 1,
+   "till": 2,
+   "plnt": 2,
+   "irrm": 6,
+   "harv": 1,
+   "kill": 1
+  },
+  "2005": {
+   "kill_cover": 1,
+   "manu": 1,
+   "till": 3,
+   "fert": 3,
+   "plnt": 2,
+   "irrm": 4,
+   "harv": 1,
+   "kill": 1
+  },
+  "2006": {
+   "kill_cover": 1,
+   "till": 3,
+   "plnt": 2,
+   "irrm": 7,
+   "harv": 1,
+   "kill": 1
+  },
+  "2007": {
+   "kill_cover": 1,
+   "till": 2,
+   "manu": 1,
+   "fert": 2,
+   "plnt": 2,
+   "irrm": 14,
+   "harv": 1,
+   "kill": 1
+  },
+  "2008": {
+   "kill_cover": 1,
+   "till": 2,
+   "plnt": 2,
+   "irrm": 10,
+   "harv": 1,
+   "kill": 1
+  },
+  "2009": {
+   "kill_cover": 1,
+   "till": 2,
+   "fert": 3,
+   "plnt": 2,
+   "irrm": 4,
+   "harv": 1,
+   "kill": 1
+  },
+  "2010": {
+   "kill_cover": 1,
+   "cnup": 1,
+   "manu": 1,
+   "plnt": 2,
+   "irrm": 5,
+   "kill": 1,
+   "fert": 1
+  }
+ }
+}

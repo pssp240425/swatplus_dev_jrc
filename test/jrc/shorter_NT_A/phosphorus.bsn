@@ -1,0 +1,3 @@
+phosphorus.bsn: CENTURY (cswat = 2) P parameters - optional; defaults used if absent
+     cp_bm     cp_hs     cp_hp  p_limit_decomp  lat_solp
+      80.0      80.0      80.0               1         1

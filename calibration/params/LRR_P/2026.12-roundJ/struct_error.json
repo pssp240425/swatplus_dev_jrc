@@ -1,0 +1,76 @@
+{
+ "units": "Mg C/ha (any reported depth); noise Student-t with nu = 4",
+ "components": {
+  "level": "e_L = sigma_cal * t: same in every year and treatment (field-level offset; cancels in every change)",
+  "common_change": "e_C = sigma_cal * t, ramped linearly from 0 at the start of the reporting window to full size at its end",
+  "practice_effect": "e_D = sigma_P * t, ramped the same way; +e_D/2 to the practice run, -e_D/2 to the counterfactual"
+ },
+ "sigma_cal": {
+  "source": "round J calibration posterior of the soc structural error (analyze.py grid)",
+  "grid": [
+   0.25,
+   0.2806155120773433,
+   0.3149802624737183,
+   0.3535533905932738,
+   0.39685026299204984,
+   0.4454493590701697,
+   0.5,
+   0.5612310241546865,
+   0.6299605249474366,
+   0.7071067811865475,
+   0.7937005259840998,
+   0.8908987181403393,
+   1.0,
+   1.1224620483093728,
+   1.2599210498948732,
+   1.4142135623730947,
+   1.5874010519681994,
+   1.7817974362806785,
+   1.9999999999999998,
+   2.244924096618745,
+   2.5198420997897464,
+   2.82842712474619,
+   3.1748021039363983,
+   3.5635948725613558,
+   4.0
+  ],
+  "pmf": [
+   0.12089310720217411,
+   0.1199906750846741,
+   0.1180415252027927,
+   0.11453079438739704,
+   0.10885724404669625,
+   0.10044421511218243,
+   0.08895013315197813,
+   0.07455414695776519,
+   0.05819697175663838,
+   0.0415680542801092,
+   0.02667665254159882,
+   0.015114263917603472,
+   0.0074432170224799366,
+   0.0031467883223170027,
+   0.0011326272079380574,
+   0.00034574593462113824,
+   8.957097690114507e-05,
+   1.9786718505356337e-05,
+   3.7573585449954477e-06,
+   6.198095066170126e-07,
+   8.989068061315892e-08,
+   1.160766531182574e-08,
+   1.3515271583010605e-09,
+   1.4361694126902375e-10,
+   1.4085958762342292e-11
+  ],
+  "p5_p50_p95": [
+   0.25,
+   0.364,
+   0.72
+  ]
+ },
+ "sigma_P": {
+  "validated": 1.2,
+  "not_validated": 2.5,
+  "basis": "user decision 2026-12-08 from round J validation residuals: 1.2 = smallest sigma giving 90 % coverage of the 6 release-domain contrasts (Midville x2, Old Rotation x4; ML estimate 0, 90 % upper 3.2); 2.5 = ML / moment estimate including the sod contrasts (2.4-2.8). Practice classes: validation.md."
+ },
+ "yield_sigma_frac_p50": 0.115
+}

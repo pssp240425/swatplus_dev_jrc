@@ -1,0 +1,4 @@
+  weather-sta.cli: IA-Ames_20250122 (Tue Nov 17 16:20:16 MST 2026)
+  name                           wgn                 pcp                 tmp                 slr                 hmd                 wnd                 wnd_dir             atmo_dep  
+  wst01                          wth             wth.pcp             wth.tmp             wth.slr             wth.hmd             wth.wnd                    null                 null
+ 

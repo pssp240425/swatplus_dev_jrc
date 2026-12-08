@@ -1,0 +1,4 @@
+plant.bsn: optional plant growth switches (absent file = defaults)
+lai_reg_stress mat_lai_opt mat_lai_decay hi_abgr nhi_max cold_ann_nodorm phu_plant
+             1           1          0.15       1    0.65               0         1
+nodorm_crops rye
