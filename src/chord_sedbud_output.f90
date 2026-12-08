@@ -1,30 +1,25 @@
       subroutine chord_sedbud_output
 
       use time_module
-      use hydrograph_module
       use sd_channel_module
       use basin_module
       
       implicit none
       
       integer :: iord
-      integer :: nch                  !none          |number of channels in the order
 
       !! loop through and print each use object
       do iord = 1, 12
-        !! channels in the order on the print day - if a decision table changes a channel's order during a period,
-        !! ebank_m, ebtm_m and fp_mm for that period are divided by the new count
-        nch = count(sd_ch(1:sp_ob%chandeg)%order == iord)
         
         !! sum monthly variables
         ch_morph_ordm(iord) = ch_morph_ordm(iord) + ch_morph_ord(iord)
         
         !! daily print
         if (pco%sd_chan%d == "y") then
-            write (3161,*) time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_ord(iord), nch)
+            write (3161,*) time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_ord(iord)
 
           if (pco%csvout == "y") then
-          write (3165,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_ord(iord), nch)
+          write (3165,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_ord(iord)
           end if
         end if
        
@@ -37,10 +32,10 @@
           ch_morph_ordy(iord) = ch_morph_ordy(iord) + ch_morph_ordm(iord)   
 
           if (pco%sd_chan%m == "y") then
-          write (3162,*) time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_ordm(iord), nch)
+          write (3162,*) time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_ordm(iord)
  
           if (pco%csvout == "y") then
-          write (3166,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_ordm(iord), nch)
+          write (3166,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_ordm(iord)
           end if
           end if
 
@@ -55,10 +50,10 @@
         ch_morph_ordy(iord) =  ch_morph_ordy(iord) + ch_morph_ordm(iord)
           
         if (pco%sd_chan%y == "y") then
-          write (3163,*) time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_ordy(iord), nch)
+          write (3163,*) time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_ordy(iord)
   
               if (pco%csvout == "y") then
-          write (3167,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_ordy(iord), nch)
+          write (3167,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_ordy(iord)
           end if
         end if
 
@@ -74,14 +69,13 @@
       !! average annual print
       if (time%end_sim == 1) then
         !! convert the accumulated total to an average annual value
-        !! / divides the summed amounts only - wid, dep and fp_km2 are averaged by chsedbud_ave
         ch_morph_orda(iord) = ch_morph_orda(iord) / time%yrs_prt
 
         if (pco%sd_chan%a == "y") then
-        write (3164,*) time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_orda(iord), nch)
+        write (3164,*) time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_orda(iord)
 
         if (pco%csvout == "y") then
-        write (3168,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, chsedbud_ave(ch_morph_orda(iord), nch)
+        write (3168,'(*(G0.6,:","))') time%day, time%mo, time%day_mo, time%yrc, iord, ch_morph_orda(iord)
         end if
        end if
       end if

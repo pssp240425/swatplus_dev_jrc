@@ -93,7 +93,7 @@
       !! channel velocity from the interpolated rating curve
       !! (rating-curve vel avoids the unrealistically high velocities at low flow from continuity Q/A)
       vel = rcurv%vel
-
+      
       rttime = sd_ch(ich)%chl / (3.6 * vel)
       sd_ch_vel(ich)%vel = vel       !store for ch_temp
       sd_ch_vel(ich)%rttime = rttime !store for ch_temp
@@ -183,17 +183,16 @@
       vel_rch = 0.33 * vel_bend + 0.66 * vel
       b_exp = 12.3 / sqrt (sd_ch(ich)%ch_clay + 1.)
       b_exp = min (3.5, b_exp)
-
       if (vel_rch > vel_cr) then
         !! bank erosion m/yr
 
-        dur_scale = 0.001 * (ob(icmd)%area_ha / 100.) ** (-0.0858)
+        dur_scale = 0.0001 * (ob(icmd)%area_ha / 100.) ** (-0.0858)
         v_vc = dur_scale * sd_ch(ich)%chw * (1. / (1. + exp_w(-4. * (vel_rch / vel_cr - 1.))))
-        m_exhaust = 0.06 * sd_ch(ich)%chw
+        m_exhaust = 0.0002 * sd_ch(ich)%chw
         ebank_m = 1. / (1. / v_vc + 1. / m_exhaust)
         !ebank_m = 0.0001 * sd_ch(ich)%chw * (1. / (1. + exp(-4. * (vel_rch / vel_cr - 1.))) - 0.5)
         !ebank_m = 0.001 / (1. + exp(-4. * (vel_rch / vel_cr) / sd_ch(ich)%chw))
-        ebank_m = 0.0024 * (vel_rch / vel_cr) ** sd_ch(ich)%bank_exp
+        !ebank_m = 0.00024 * (vel_rch / vel_cr) ** sd_ch(ich)%bank_exp
       else
         ebank_m = 0.
       end if

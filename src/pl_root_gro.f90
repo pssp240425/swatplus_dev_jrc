@@ -23,8 +23,7 @@
              pldb(idp)%typ == "warm_annual_tuber" .or. pldb(idp)%typ == "cold_annual_tuber") then
         pcom(j)%plg(ipl)%root_dep = 2.5 * pcom(j)%plcur(ipl)%phuacc * 1000. * pldb(idp)%rdmx
       else
-        pcom(j)%plg(ipl)%root_dep = 1000. * pldb(idp)%rdmx * (1. - exp(- pldb(idp)%rt_depco *      &
-                                                           float(pcom(j)%plcur(ipl)%curyr_mat)))
+        pcom(j)%plg(ipl)%root_dep = 2.5 * pcom(j)%plcur(ipl)%phuacc_p * 1000. * pldb(idp)%rdmx
       end if
       !! the expression above reaches rdmx at phuacc = 0.4 and overshoots it
       !! 2.5-fold by maturity, so it must be capped by BOTH this plant's own
