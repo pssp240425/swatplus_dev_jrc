@@ -6,6 +6,11 @@ on:
     branches: ['jrc/**']
     tags: ['jrc*']
   workflow_dispatch:
+    inputs:
+      rev:
+        description: 'tag or SHA whose src/ to build (workflow and tests from the branch)'
+        required: false
+        default: ''
 
 jobs:
   linux-gnu:
@@ -21,14 +26,15 @@ jobs:
           version: 13
       - name: Build
         run: |
-          TAG="61.0.2.$(git describe --tags --always)"
+          REV="${{ github.event.inputs.rev }}"
+          if [ -n "$REV" ]; then git checkout "$REV" -- src; TAG="61.0.2.$REV"; else TAG="61.0.2.$(git describe --tags --always)"; fi
           cmake -B build -G "Unix Makefiles" -D CMAKE_Fortran_COMPILER=${{ env.FC }} -D TAG=$TAG -D CMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 4
           ls -l build/swatplus-*; file build/swatplus-*
       - name: Regression check (Gibbs CT, Shorter NT)
         run: |
           EXE=$(find build -maxdepth 1 -type f -name 'swatplus-*' -perm -u+x | head -1)
-          WORK=$PWD/jrc_check bash test/jrc/run_check.sh "$EXE" | tee jrc_check.txt
+          set -o pipefail; WORK=$PWD/jrc_check bash test/jrc/run_check.sh "$EXE" | tee jrc_check.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
