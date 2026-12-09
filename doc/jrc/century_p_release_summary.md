@@ -1,0 +1,346 @@
+# SWAT+ century_p prototype: changes by build
+
+A bulleted version of *Model code and input data updates since the start of the prototype*
+(prototype_updates_combined.html / SWAT+_century_p_prototype_updates.pdf, which ends at jrc20261130c),
+extended to the latest build with the per-build notes in this folder (`jrc<build>_updates.md`).
+
+- **Base:** swatplus-main source snapshot of 2026-10-21 (61.0.2.106 line).
+- **Latest build:** jrc20261207b (tag on branch `jrc/century-p`).
+- **Release build:** jrc20261205b, published as GitHub release 61.0.2.jrc20261205b. It is the exe of parameter release LRR P 2026.12-roundJ.
+- **Naming:** `swatplus-61.0.2.jrc<yyyymmdd><letter>-<platform>-Rel`.
+- **Builds are cumulative.** Each build contains everything in the build before it.
+- **Switches:** from 22a on, each change has a switch, and with the switch off the outputs match the previous build except for date and version stamps.
+- **carbon = 2:** runs need `codes.bsn` carbon = 2. With carbon = 1 the run finishes, but the CENTURY pools are never initialized.
+
+Status tags: **Always on**, **Default on** (used when the option file is absent), **Opt-in**, **In release** (on, or
+calibrated, in the round J release), **Chosen for next recal** (adopted in the SE tuning, not in round J), **Not adopted**,
+**Superseded**, **Output only**.
+
+Round J release settings (params/LRR_P/2026.12-roundJ/model.json):
+
+- carbon_opts.bsn: `mix_fix 1`, `abco2_file 1`, `till_pools 1` and `dom_frac 0`.
+- carbon_init.bsn: `surf_lig_k 0` and `lyr_sorb 1`.
+- `surf_resp_frac` is calibrated.
+- Runoff uses a static CN2 by tillage (CT 80, ST/NT 72, group B). The dynamic CN is not used.
+- csip-swatplus 4.1 cannot pass carbon_opts.bsn or the carbon_init.bsn values 4–8 yet.
+
+---
+
+## Prototype start through jrc20261121a (2026-11-09 to 2026-11-21)
+
+Earlier executables have been deleted. Patch and changed source: `swatplus_century_p_build/pkg/`
+(49 source files: 43 modified, 6 new).
+
+### Build sequence
+
+- **swatplus_century_p (from 11-09):** the CENTURY P refactor, bug fixes, option files, N and P budgets, and yearly metrics output.
+- **grazefix / rsdgraze (11-15):** fixes the grazing loop and adds grazing of surface residue.
+- **aer (11-18):** opt-in root-zone aeration stress.
+- **aertile (11-18):** opt-in layered tile drainage.
+- **jrc20261121a (11-21):** default settings are used when the option files are absent.
+
+### Bug fixes (always on)
+
+- **Manure lookup:** manure operations and grazing used the manure.frt index, which pointed at the wrong or an empty `manure_om` record. They now look up through `iorg_min`.
+- **Unmatched manure names:** names are now matched to `manure_om`, with a warning when none matches. Before, nothing was applied, and CA-Tulare got no manure in 29 years.
+- **Organic fertilizer:** under CENTURY it went to both slow humus and litter. It is now added once.
+- **Manure under CENTURY:**
+  - It is now added once, in its own C:N:P proportions.
+  - It no longer goes to the dead-end `man` pool.
+  - Humus no longer gets N and P without C.
+  - The metabolic N formula is corrected.
+  - The Tulare N-budget residual fell from 585 to 89 kg N/ha/yr.
+- **Sediment P:** the active and stable fractions were swapped, and manure P eroded twice. `nut_psed` was rewritten.
+- **Plant P uptake:** the uptake accumulator was reset for each plant.
+- **P sorption:** the release cap now takes effect.
+- **Static-model residue P:**
+  - Surface-residue humus P now goes to `hsta`.
+  - Soil-residue P release is now reported.
+- **Unharvested grain under CENTURY:** it now goes to surface residue. Before, it went to an unused pool, losing about 10 kg N/ha per corn harvest.
+- **Grazing plant loop:** a dead plant (for example harvested corn ahead of rye) no longer blocks grazing of the plants after it.
+- **Filter strip:** a typo (`remove21`) made soluble-P removal reuse the sediment value.
+
+### CENTURY phosphorus refactor (always on with carbon = 2)
+
+- **P cycling:** the `tot%p` shadow pool is removed. P moves with each of the 8 CENTURY carbon transfers.
+- **C:P ratios:** pool C:P is set by `cp_bm/hs/hp`, default 80.
+- **P limit:** decomposition slows when labile P runs short (`p_limit_decomp`).
+- **Erosion:** organic P erodes from all layer-1 organic pools in equal fractions, so reported sediment P equals the P removed from the soil.
+- **Dissolved P:** labile P leaves each layer in lateral flow (`lat_solp`).
+- **Effect:**
+  - Sediment organic P becomes a real flux.
+  - Sediment mineral P and soluble runoff P fall.
+  - Yields, N, P uptake and SOC are unchanged.
+
+### Process options, default on (used when the option file is absent; a run without option files no longer reproduces v106)
+
+- **plant.bsn:**
+  - `lai_reg_stress 1`: leaf growth is limited by the worst of the water, temperature, N, P and aeration stresses.
+  - `mat_lai_opt 1`: LAI declines after maturity (`mat_lai_decay 0.15`).
+  - `hi_abgr 1`: the harvest index applies to above-ground biomass.
+  - `nhi_max 0.65`: grain N is capped at 0.65 of plant N.
+  - `phu_plant 1`: heat units run from the actual planting day to the next harvest. This fixes immature fall-planted wheat.
+  - `graze_rsd_min 500`: grazing also eats surface residue above 500 kg/ha.
+- **nitrogen.bsn:**
+  - `denit_opt 4`: Parton/Wagena denitrification. The upstream trigger never fired.
+  - `fert_inc_dep 150`: fertilizer is placed over 0–150 mm, or to the operation's `inject_dep`.
+  - N2O from denitrification (`n2o_den_opt 2`) and from nitrification (`n2o_nit_opt 2`, K2 0.02).
+  - K2 is set by hydrologic soil group, with multipliers ×2.0 for anhydrous ammonia and ×1.5 for manure.
+- **carbon_init.bsn:**
+  - `seq_excl_litter 1`: the soils.sol carbon value is treated as sequestered C, and litter is added on top.
+  - `passive_cap 0.96`.
+  - `org_to_hs 0`: manure and organic fertilizer go to litter.
+- **phosphorus.bsn:** `80 80 80 1 1`.
+
+### Opt-in options and new outputs
+
+- **Dormancy:**
+  - `nodorm_crops`: the listed winter annuals skip daylength dormancy.
+  - `cold_ann_nodorm 1`: all winter annuals skip it.
+- **`aer_rootzone 1`:** aeration stress counts only root-zone layers.
+- **`tile_layered 1` (new tile.bsn):** tile flow comes from water above field capacity in the layers above the tile. At MI-Sanilac, aeration-stress days fell from 108 to about 2 per year.
+- **New outputs:**
+  - `hru_metrics_yr.csv`: SOC 0–300 mm, N and P losses, biomass and N2O.
+  - Daily, yearly and whole-run N and P budgets by layer, with a closure residual (`hru_nbal_*`, `hru_pbal_*`).
+  - Extra lines in `diagnostics.out`.
+
+### Suite inputs (as of 21a)
+
+- **Option files:** added at all original sites. `tile.bsn` is at MI-Sanilac only.
+- **Manure names (11-15):** fixed in `manure_db.frt` and in the ID-Bannock, IN-Union, KS-Barton and MS-Tippah schedules.
+- **Crop parameters:**
+  - IN-Union, MS-Tippah, MO-Ray: corn HI 0.50 and soybean HI 0.40, with SWAT-C N fractions.
+  - KS-Barton: winter wheat bm_e 30 → 21 and HI 0.40; soybean bm_e 30.
+  - ID-Bannock: potato canopy recalibrated, giving about 433 cwt/ac against a target of 430.
+- **Hydrology:**
+  - esco 0 / pet_co 0.83 at six sites.
+  - esco 0.95 / pet_co 1.0 kept at KS-Barton, GA-Early and OH-Hoytville.
+  - perco 0.9965 at GA-Early and MI-Sanilac. The others ship 0.5, which in this code lets almost nothing seep out of the bottom layer.
+- **Archive cleanup (11-21):**
+  - codes.bsn carbon set from 1 to 2 at CA-Tulare, OH-Hoytville and MS-Tippah.
+  - Archives renamed to a consistent pattern.
+  - jrc20261121a placed in every archive.
+
+### Known issues carried forward
+
+- C:P 80 is a placeholder.
+- Lateral organic P is a fixed-concentration load that is not drawn from the soil.
+- CENTURY N erosion skips microbial N.
+- The `pl_tstr` temperature-stress guard is always true.
+- With `tile_layered`, tile NO3 still comes only from the tile layer.
+- 12 `manure_om.frt` entries have fcbn > 0.5.
+
+---
+
+## jrc20261121b (2026-11-21): phantom hay-yield fix (always on; base-code bug also in v106)
+
+- **Fix:** a cutting that removes nothing now reports 0 yield. Before, `pl_yield` was set before the `bm_min` check, so a stale yield could be reported.
+- **Where:** `pl_yield` is reset before every harvest check (`mgt_sched` harv/hvkl and the `actions.f90` decision-table harvests).
+- **Stover:** residue and stover harvests report 0 crop yield. The removed C is still tracked.
+- **Effect:**
+  - Only yield outputs change.
+  - Reported hay yields fall: alfalfa −51 to −65 %, clover −59 %.
+  - Sites without hay crops are unchanged.
+- **Known, not fixed:** the decision-table harvest case adds an undefined yield to `basin_crop_yld` and counts `harv_num_yr` twice. No suite case uses it.
+
+## jrc20261121c (2026-11-21): perennial root and leaf turnover
+
+- **Root turnover:** new `pl_root_tov.f90` moves live roots into soil residue daily at `rt_tov` per year. Before, perennial root C reached the soil only at kill.
+- **Dormancy dieback:** at dormancy, part of the leaves and stems now dies to surface residue, set by plants.plt `bm_dieoff` (was hard-coded to 0).
+- **Leaf turnover:** continuous turnover for temperature-driven perennials (`leaf_tov_mn`). Late-season leaf drop follows the LAI decline.
+- **New plants.plt column `rt_tov`:**
+  - It is optional; old files read as before.
+  - `>0`: that crop's rate. `0`: off. `<0` or missing: the plant.bsn default.
+- **New plant.bsn keyword:** `peren_herb <rt_tov> [dorm_dieoff] [leaf_tov_mo]`. `peren_herb -1` reproduces 21b.
+- **Effect:**
+  - At perennial sites, SOC rises during the alfalfa and clover years instead of jumping at kill.
+  - Alfalfa root C stays at 2–3 Mg C/ha instead of about 12.
+  - Annual-only sites are unchanged.
+- **Watch for:**
+  - It applies to perennials with `bm_tree_max = 0`.
+  - With an old plants.plt, the defaults hit every such perennial, including orchards and sugarcane.
+- **Prototype plants.plt:**
+  - `rt_tov` is set for 26 forage, grass and legume perennials (0.30–0.60/yr by group).
+  - The forage `rt_st_beg/end` values are re-entered as fractions.
+  - New rows `clvp` and `orgr`.
+
+## jrc20261121d (2026-11-21): root-zone irrigation trigger
+
+- **New `lum.dtl` condition `sw_root`:** root-zone soil water divided by root-zone field capacity.
+- **Root depth:** that of the deepest growing plant, or 300 mm if nothing is growing.
+- **Effect:** output is identical to 21c unless `sw_root` is used.
+- **Related (not in the exe):**
+  - A CSIP `lum.dtl` generator patch fixes perennial irrigation stopping at the first harvest, and the `plant_name_gro` row layout.
+  - It adds op-plant fields `irr_trigger`, `irr_trigger_val`, `irr_min_days`, `irr_season_start/end` and `irr_soil_tmin`.
+- **New suite site:** CO-Morgan_sp40_20261121 (irrigated corn–wheat–alfalfa). Its hydrology and corn settings were changed after review: esco 0.05, pet_co 0.90, corn bm_e 30, HI 0.50.
+
+## jrc20261122a (2026-11-22): travel-time limit on nitrate leaching
+
+- **Problem:** fertilizer NO3 could cross the whole profile in one day.
+- **Change:** nitrate arriving from above is held until the receiving layer has leached, unless half the day's percolate fills that layer's mobile volume.
+- **Switch:** env `NLCH_LAG` (2 default; 0 = 21d behaviour).
+- **Effect:**
+  - Leaching below the profile is the same or lower (WI-Columbia 64 → 49 kg N/ha/yr).
+  - Tile N is lower (IN-Union 22 → 11).
+  - Corn yield is up to +12.5 %.
+
+## jrc20261122b (2026-11-22): **Superseded** by 22c the same day
+
+- Merged any clipped bottom layer thinner than 100 mm, including above 300 mm.
+
+## jrc20261122c (2026-11-22): no thin clipped bottom layer below the accounting depth
+
+- **Problem:** for soil depth dp of 1520 or 1830 mm, the standard layers left a 20–30 mm bottom layer. NO3 piled up there, and P leaching was suppressed about tenfold.
+- **Rule:**
+  - The deepest reference depth above dp is skipped only if the remainder is thinner than 1/3 of the layer above it, and that depth is below 300 mm.
+  - Layers down to 300 mm are never changed.
+- **Switch:** env `LYR_MERGE` (default 3; 0 = 22a behaviour).
+- **Effect:**
+  - P leaching rises at NY-Steuben, WI-Columbia and ID-Bannock.
+  - Water, yields and SOC are unchanged.
+
+## jrc20261123a (2026-11-23): suite N2O defaults (default on when nitrogen.bsn is absent)
+
+- **Denitrification N2O:** the DayCent N2:N2O ratio (`n2o_den_opt 1`).
+- **Nitrification:** k2 × 1/8 (0.0025), and `k2_hyd` 0.000625 / 0.00125 / 0.0025 / 0.00375.
+- **Why:**
+  - ARDEC N2O RMSE fell from 1.69 to 0.54 kg N/ha.
+  - Humid sites fell from 4–9 % to 0.7–3.5 % of applied N.
+- **Effect:** yields, SOC and leaching are essentially unchanged.
+- **Suite archives:** the 9 SP40 archives' nitrogen.bsn were updated to match.
+
+## jrc20261128a (2026-11-28): surface-residue respiration (opt-in; **In release**, calibrated)
+
+- **New option:** carbon_init.bsn 5th value `surf_resp_frac`, the fraction of decomposed surface-residue C respired at the surface instead of moving to layer-1 residue (default 0).
+- **Why:** at Florence SC, the model lost 2.5 Mg C/ha under full stover removal, but measured SOC showed no response.
+- **Status:**
+  - It is calibrated with the tillage parameters.
+  - The respired C is not yet written to a flux output.
+
+## jrc20261129a (2026-11-29): **Superseded** by 29b
+
+- Applied the lignin factor before the `decr_min` floor, where it was erased for high C:N residue.
+
+## jrc20261129b (2026-11-29): lignin scaling of surface-residue decay (opt-in; off in release, k 0)
+
+- **New option:** carbon_init.bsn 6th and 7th values, `surf_lig_k` (0 = off; CENTURY 3) and `surf_lig_ref` (0.12).
+- **Change:** the surface decay rate is multiplied by exp(−k × (lignin − ref)), after the floor.
+- **At k = 3:** peanut ×1.20, clover ×1.18, corn ×1.06, rye ×0.87, cotton and wheat ×0.85.
+- **Effect:** small on SOC; it mainly changes residue cover and its timing by crop.
+
+## jrc20261129c (2026-11-29): sorption in microbial-C leaching below layer 1 (opt-in; **In release**)
+
+- **New option:** carbon_init.bsn 8th value `lyr_sorb 1`. Layers 2..n get the koc sorption term that layer 1 already had, as in EPIC.
+- **Problem:** sandy Coastal Plain profiles exported 230–830 kg C/ha/yr out the bottom.
+- **Effect:**
+  - Old Rotation leaching falls to 8–14 kg C/ha/yr.
+  - Input-driven contrasts rise (clover gap +2.90 → +3.43 g/kg; measured +5.8).
+
+## jrc20261129d (2026-11-29): grazing and manure carbon reporting (output only)
+
+- **Fix:** `grazeat_c`, `man_graze_c` and `man_app_c` are now accumulated; they always printed 0.
+- **GRAZE line:** it prints community above-ground biomass.
+- **Finding:** template graze.ops returns only 1–6 % of intake as manure (man_amt 0.95 kg/ha/d). SE builds use 0.4 × bm_eat; the service file still needs fixing.
+
+## jrc20261130a (2026-11-30): **Superseded** by 30b
+
+- Routed decomposed surface residue through the buried pool, so it decayed and respired twice.
+
+## jrc20261130b (2026-11-30): buried-residue decay; abco2 from file in all layers (opt-in; `abco2_file` **In release**)
+
+- **New optional file `carbon_opts.bsn`:** a title line, then `key value` lines.
+- **`soil_rsd_decay 1`:** buried residue decays daily, with `soil_resp_frac` respired, instead of moving to litter in full. Not for use yet.
+- **`abco2_file 1`:** keeps the file's microbial → slow/passive respiration value in every layer. Before, layers 2..n were overwritten with 0.17 + 0.0068 × sand %.
+- **Effect of `abco2_file`:** Old Rotation contrasts rise about 15 %.
+
+## jrc20261130c (2026-11-30): mass-conserving residue mixing (`mix_fix 1`; a bug fix behind a switch; **In release**)
+
+- **Problem:**
+  - Buried residue was lost at every tillage and biomix pass.
+  - Surface residue was created at every tillage pass (about a quarter at a moldboard pass).
+- **Fix:** buried residue moves by the mixed mass fraction, and exactly emix × surface residue is removed once.
+- **Effect:** input-driven contrasts rise (Old Rotation clover gap +3.11 → +4.64 g/kg; measured +5.8).
+- **Status:** on from calibration round F onward, and in the release.
+- *The combined summary document ends here.*
+
+## jrc20261202a (2026-12-02): dynamic runoff curve number (opt-in; **Chosen for next recal**)
+
+- **New optional file `hydro_opts.bsn`:** `dyn_cn 1` treats the input CN2 as a bare, consolidated base.
+- **Daily CN2:** cn2_eff = base − cn_res × residue cover − cn_rough × roughness − cn_cons × consolidation (35–98).
+  - Roughness and consolidation are reset by each tillage pass (effmix) and recover over time.
+  - A `cnup` or decision-table CN change becomes the new base.
+- **Keys and defaults:** `cn_res 6`, `cov_k 0.5`, `cn_rough 3`, `rough_p 60`, `cn_cons 4`, `cons_tau 3`.
+
+## jrc20261202b (2026-12-02): water parameters by topsoil texture (opt-in)
+
+- **New lines:** a `key sand_value clay_value` line in hydro_opts.bsn sets `esco_tex`, `epco_tex`, `perco_tex`, `cn3swf_tex` or `esd_tex` from topsoil texture.
+- **Texture:** the top `tex_depth` mm, as clay % or silt + clay % (`tex_basis`).
+- **Found:**
+  - In this SWAT+, higher esco means more soil evaporation, so the useful range is about 0–0.1.
+  - Silt + clay separates silt loams from sands; clay alone does not.
+
+## jrc20261202c (2026-12-02): tillage effect on the curve number scaled by soil (opt-in; fitted, not in release)
+
+- **New per-HRU factor `till_f`:** it scales the dynamic-CN tillage terms. The rule is set by `till_tex lo hi f_hi` (topsoil fines) or `till_ksat`.
+- **New key `cn_b`:** CN points added to the base.
+- **Why:** the no-till runoff reduction is large on sandy and freely drained soils (Gibbs, Watkinsville) and small on fragipan silt loams (Nelson, Holly Springs).
+- **Fit:**
+  - cn_b 6, cn_cons 16, cn_res 14, f 0.25–0.35.
+  - Recommended rule: `till_tex 40 75 0.3`.
+  - The no-till effect on silt loams is still unresolved.
+
+## jrc20261202d (2026-12-02): living cover in the dynamic CN (opt-in; **Not adopted**)
+
+- **New key `cov_live`:** adds living above-ground biomass to the cover mass.
+- **Result:** it lowers runoff under both tillages but moves the no-till effect by at most about 2 points. Leave at 0.
+
+## jrc20261203a (2026-12-03): smoothing of the dynamic CN (`cn_lag`; **Chosen for next recal**, cn_lag 7)
+
+- **Change:** a first-order lag of d days on the daily CN2 target. A step, such as harvest residue landing, is 63 % complete after d days.
+- **Effect:**
+  - It removes the 15–22 unit one-day CN drops at soybean harvest.
+  - Runoff changes by 1–4 %.
+
+## jrc20261203b (2026-12-03): layer water diagnostic (output only)
+
+- **New key `wlyr_out 1`:** writes `hru_wlyr_day.txt`, with daily soil water and root uptake by layer.
+- **Use:** comparing the depth of water extraction with Endale et al. (2002) and Busscher et al. (2005).
+
+## jrc20261204a (2026-12-04): above-ground residue respiration on entry to litter (opt-in; **Not adopted**)
+
+- **New key `abg_resp_frac`:** the fraction of shoot-origin residue C respired as it enters litter (carbon_opts.bsn).
+- **Result:** it removes Florence's residue response, but the no-till and strip-till 0–5 cm gains fall about as fast.
+
+## jrc20261204b (2026-12-04): saturating humification (opt-in; **Not adopted**)
+
+- **New keys `csat_mult`, `csat_silt`:** slow and passive humus formation is scaled by 1 − fill of the Hassink (1997) C saturation.
+- **Result:** every SE site sits at a similar fill, so all contrasts are damped alike. Dropped as a Florence fix.
+
+## jrc20261205a (2026-12-05): tillage factor on slow and passive humus only (`till_pools 1`; **In release**)
+
+- **Change:** structural, metabolic and microbial decay no longer get the tillage factor. Only slow and passive humus keep it.
+- **Basis:** Kemanian et al. (2011); the factor stands for aggregate breakdown, not a microbial flush.
+- **Calibration:** the needed scale (about 3.5) meant raising the `tillmix_scale` bound to 6 (round I) and then 10 (round J).
+
+## jrc20261205b (2026-12-05): DOM route of surface residue to slow humus (opt-in; **release exe**)
+
+- **New keys `dom_frac`, `dom_jmax`, `dom_k`:** a capped share of decomposed surface-residue C goes straight to layer-1 slow humus (Cotrufo et al. 2015).
+- **Calibration:** round I fitted the route freely; round J (the release) turned it off.
+- **Release:** this build is GitHub release 61.0.2.jrc20261205b. 07a and 07b give identical output with `sfo_on 0`.
+
+## jrc20261207a (2026-12-07): surface organic layer prototype (opt-in; **Not adopted**)
+
+- **New keys `sfo_on`, `sfo_mix`, `sfo_k`:** one surface organic pool per HRU (a DayCent surface som2 analogue). It decays and is mixed by fauna into layer-1 slow humus.
+- **Result:** a first partial separation. More of the no-till and strip-till gains are kept at the same Florence response.
+
+## jrc20261207b (2026-12-07): surface organic layer with biomix routing (opt-in; **Not adopted**; latest build)
+
+- **New key `sfo_bmix`:** scales the biomix transfer of surface material.
+- **Result:**
+  - No setting gets Gibbs ST−CT ≥ 2 with Florence 100R−0R above −1.2. DayCent with worm mixing shows the same trade-off.
+  - Florence 100R−0R and Shorter NT 0–5 cm are reported as structural misfits of the release.
+
+---
+
+Sources: prototype_updates_combined.html (to jrc20261130c) and `jrc20261202a_updates.md` … `jrc20261207b_updates.md`
+with their patches in this folder.
