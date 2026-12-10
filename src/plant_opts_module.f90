@@ -54,8 +54,35 @@
       real :: peren_rt_tov = 0.5
       real :: peren_dorm_dieoff = -1.
       real :: peren_leaf_tov = 0.
+      !! jrc20261209a: transpiration-efficiency (Tanner-Sinclair) limit on daily growth (pl_biomass_gro).
+      !! plant.bsn optional keyword lines:
+      !!   te_lim  <k_Pa> [vpd_min_kPa]   k for all crops (g biomass x kPa / kg water transpired = Pa);
+      !!                                  0 (default) = off, upstream behaviour
+      !!   te_crop <name> <k_Pa>          per-crop k (overrides te_lim; <= 0 = off for that crop)
+      !! Daily growth <= 10 x k x transpiration (mm) / VPD_day (kPa) kg/ha, VPD_day = 0.75 x (e_s(tmax) - e_a),
+      !! e_a = e_s(tave) x rhum, floored at vpd_min (default 0.3 kPa). The shortfall counts as water stress
+      !! (strsw), so it also enters reg, the harvest-index water-stress sum and leaf growth.
+      real :: te_k = 0.
+      real :: te_vpd_min = 0.3
+      integer :: n_te_crop = 0
+      character(len=40), dimension(50) :: te_crop_nm = ""
+      real, dimension(50) :: te_crop_k = 0.
 
       contains
+
+!!    transpiration-efficiency coefficient (Pa) for a crop; 0 = no limit
+      real function te_k_for (cname)
+        character(len=*), intent (in) :: cname
+        integer :: k
+        te_k_for = te_k
+        do k = 1, n_te_crop
+          if (trim(te_crop_nm(k)) == trim(cname)) then
+            te_k_for = max(0., te_crop_k(k))
+            return
+          end if
+        end do
+      end function te_k_for
+
 
       subroutine plant_opts_read
 !!    plant.bsn layout (free format):
@@ -153,6 +180,30 @@
                 peren_rt_tov = 0.5
               end if
               peren_herb_on = (peren_rt_tov >= 0.)
+            else if (index(adjustl(line), "te_lim") == 1) then        !! jrc20261209a
+              tmp = adjustl(line)
+              tmp = tmp(7:)
+              read (tmp, *, iostat=eof) te_k, te_vpd_min
+              if (eof /= 0) then
+                te_vpd_min = 0.3
+                read (tmp, *, iostat=eof) te_k
+              end if
+              if (eof /= 0 .or. te_k < 0.) then
+                write (9001,*) "WARNING: plant.bsn te_lim value could not be read; using 0 (off)"
+                te_k = 0.
+              end if
+              if (te_vpd_min <= 0.) te_vpd_min = 0.3
+            else if (index(adjustl(line), "te_crop") == 1) then       !! jrc20261209a
+              tmp = adjustl(line)
+              tmp = tmp(8:)
+              if (n_te_crop < 50) then
+                n_te_crop = n_te_crop + 1
+                read (tmp, *, iostat=eof) te_crop_nm(n_te_crop), te_crop_k(n_te_crop)
+                if (eof /= 0) then
+                  write (9001,*) "WARNING: plant.bsn te_crop line could not be read: ", trim(line)
+                  n_te_crop = n_te_crop - 1
+                end if
+              end if
             else if (n_nodorm == 0) then
               call parse_nodorm (line)
             end if
@@ -189,6 +240,11 @@
              aer_min_dep, " mm (0 = whole-profile aeration stress)"
         write (9001,'(a,l3,a,f6.3,a,f6.3,a,f6.2)') " plant options peren_herb (jrc-peren): ", peren_herb_on, &
              "  rt_tov/yr: ", peren_rt_tov, "  dorm_dieoff: ", peren_dorm_dieoff, "  leaf_tov_mo: ", peren_leaf_tov
+        write (9001,'(a,f7.2,a,f6.2,a,i3)') " plant options te_lim (jrc20261209a; 0 = off) k Pa: ", te_k, &
+             "  vpd_min kPa: ", te_vpd_min, "  te_crop lines: ", n_te_crop
+        do k = 1, n_te_crop
+          write (9001,'(a,a,f7.2)') "   te_crop ", trim(te_crop_nm(k)), te_crop_k(k)
+        end do
       end subroutine plant_opts_read
 
 !!    parse "nodorm_crops name1 name2 ..." (keyword optional)

@@ -15,9 +15,12 @@
       use output_landscape_module
       
       use p_balance_module, only : met_add, mt_bio
+      use plant_opts_module, only : te_k_for, te_vpd_min
+      use hru_module, only : epmax
       implicit none 
       
       external :: pl_nup, pl_pup, pl_tstr, salt_uptake, cs_uptake
+      real, external :: ee
       
       integer :: j = 0          !none               |HRU number
       real :: ruedecl = 0.      !none               |decline in radiation use efficiency for the
@@ -28,6 +31,9 @@
       integer :: idp = 0        !                   |
       integer :: iob = 0        !                   |
       integer :: iwgn = 0
+      real :: kte = 0.          !Pa                 |transpiration-efficiency coefficient (jrc20261209a)
+      real :: vpd_te = 0.       !kPa                |daytime vapor pressure deficit for the TE limit
+      real :: bio_te = 0.       !kg/ha              |growth allowed by today's transpiration
       !real :: ppet
 
       j = ihru
@@ -93,6 +99,14 @@
             call salt_uptake !rtb salt
           endif
           if(cs_db%num_cs > 0) call cs_uptake !rtb cs
+
+          !! jrc20261209a: transpiration-efficiency limit (off unless plant.bsn te_lim / te_crop)
+          kte = te_k_for(pldb(idp)%plantnm)
+          if (kte > 0. .and. bioday > 1.e-6 .and. epmax(ipl) > 1.e-6) then
+            vpd_te = Max(te_vpd_min, 0.75 * (ee(w%tmax) - ee(w%tave) * w%rhum))
+            bio_te = 10. * kte * Sum(pcom(j)%plcur(ipl)%uptake) / vpd_te
+            pcom(j)%plstr(ipl)%strsw = Max(0., Min(pcom(j)%plstr(ipl)%strsw, bio_te / bioday))
+          end if
           
           !! try water stress as function of precip/pet
           !ppet = wgn_pms(iwgn)%precip_sum / wgn_pms(iwgn)%pet_sum
