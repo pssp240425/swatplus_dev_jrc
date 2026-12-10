@@ -46,6 +46,7 @@
       use reservoir_data_module
       
       use hydro_opts_module, only : esd_hru
+      use snow_opts_module, only : es_cold, es_rsd_k
       implicit none
 
       integer :: j = 0           !none          |HRU number
@@ -121,7 +122,7 @@
         !end if
 
         !! compute potential soil evaporation
-        cej = -5.e-5
+        cej = -es_rsd_k
         eaj = 0.
         es_max = 0.
         eos1 = 0.
@@ -166,7 +167,7 @@
         esleft = es_max
 
         !! compute sublimation
-        if (w%tave > 0.) then
+        if (w%tave > 0. .or. (es_cold == 2 .and. hru(j)%sno_mm >= 0.5)) then
           if (hru(j)%sno_mm >= esleft) then
             !! take all soil evap from snow cover
             hru(j)%sno_mm = hru(j)%sno_mm - esleft
@@ -200,6 +201,12 @@
         endif
         
         !! take soil evap from each soil layer (no standing water)
+        !! jrc20261209b es_cold: snow cover stops soil evaporation (demand is spent on the pack or not at all)
+        if (es_cold > 0 .and. hru(j)%sno_mm >= 0.5) then
+          es_max = es_max - esleft
+          esleft = 0.
+        end if
+
         if (wet(j)%flo < 1e-6) then
 
           evzp = 0.
@@ -226,6 +233,7 @@
                 sev = sev * exp(xx)
               end if
               sev = Min(sev, soil(j)%phys(ly)%st * etco)
+              if (es_cold > 0 .and. soil(j)%phys(ly)%tmp <= 0.) sev = 0.   !! jrc20261209b: frozen layer
 
               if (sev < 0.) sev = 0.
               if (sev > esleft) sev = esleft

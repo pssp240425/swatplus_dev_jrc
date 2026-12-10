@@ -4,6 +4,7 @@
       use output_path_module
       
       use plant_opts_module, only : plant_opts_read
+      use snow_opts_module, only : snow_opts_read
       use n_opts_module, only : n_opts_read
       use tile_opts_module, only : tile_opts_read
       use hydro_opts_module, only : hydro_opts_read
@@ -41,6 +42,7 @@
       call p_parm_read
       call carbon_init_read
       call plant_opts_read
+      call snow_opts_read
       call n_opts_read
       call tile_opts_read
       call hydro_opts_read

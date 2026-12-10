@@ -34,6 +34,9 @@
       use hru_module, only : hru, ihru, precip_eff, snofall, snomlt 
       use climate_module, only:  w
       use output_landscape_module
+      use snow_opts_module, only : sno_tmp_fix, sno_tmp_hru, sno_trap, shc_bare, shc_max, shc_cov, ut_a, ut_b, ut_c, &
+        u0_drift, sno_imp
+      use organic_mineral_mass_module, only : pl_mass
       
       implicit none
 
@@ -43,13 +46,27 @@
                             !           |cover ground completely 
       real :: snocov = 0.   !none       |fraction of HRU area covered with snow
       real :: snotmp = 0.   !deg C      |temperature of snow pack
+      real :: ut = 0.       !m/s        |blowing-snow threshold wind speed (jrc20261209b)
+      real :: wwd = 0.      !none       |drift weight
+      real :: shc = 0.      !mm H2O     |snow-holding capacity
+      real :: drift = 0.    !mm H2O     |net drift (+ in / - out)
 
       snotmp = 0.
 
       j = ihru
 
         !! estimate snow pack temperature
-        snotmp = snotmp * (1. - hru(j)%sno%timp) + w%tave * hru(j)%sno%timp
+        if (sno_tmp_fix == 1) then
+          !! jrc20261209b: carried day to day per HRU (SWAT2012 snotmp(j))
+          if (.not. allocated(sno_tmp_hru)) then
+            allocate (sno_tmp_hru(size(hru)))
+            sno_tmp_hru = 0.
+          end if
+          sno_tmp_hru(j) = sno_tmp_hru(j) * (1. - hru(j)%sno%timp) + w%tave * hru(j)%sno%timp
+          snotmp = sno_tmp_hru(j)
+        else
+          snotmp = snotmp * (1. - hru(j)%sno%timp) + w%tave * hru(j)%sno%timp
+        end if
 
         if (w%tave <= hru(j)%sno%falltmp) then
           !! calculate snow fall
@@ -59,6 +76,22 @@
           !! set subdaily effective precip to zero
           if (time%step > 1) w%ts = 0.
         endif
+
+        !! jrc20261209b: single-field snow trapping / drift (snow_opts.bsn sno_trap)
+        if (sno_trap == 1 .and. hru(j)%sno_mm > 0.) then
+          ut = ut_a + ut_b * w%tave + ut_c * w%tave ** 2
+          wwd = Max(0., Min(1., (w%windsp - ut) / u0_drift))
+          if (wwd > 0.) then
+            shc = shc_bare + (shc_max - shc_bare) * (1. - Exp(-(pl_mass(j)%ab_gr_com%m + pl_mass(j)%abg_rsd_tot%m) / shc_cov))
+            if (hru(j)%sno_mm > shc) then
+              drift = -wwd * (hru(j)%sno_mm - shc)
+            else
+              drift = wwd * sno_imp * (shc - hru(j)%sno_mm)
+            end if
+            hru(j)%sno_mm = Max(0., hru(j)%sno_mm + drift)
+            snofall = snofall + drift
+          end if
+        end if
  
         if (w%tmax > hru(j)%sno%melttmp .and. hru(j)%sno_mm > 0.) then
           !! adjust melt factor for time of year
