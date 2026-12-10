@@ -494,7 +494,10 @@
           ! print*, "1. in cbn_zhang2", k, soil1(j)%mn(k)%no3
               
           !lignin content in structural litter (fraction)          
-          rlr = min(0.8, soil1(j)%lig(k)%m / (soil1(j)%str(k)%m + 1.e-5))  
+          !! jrc20261209c: lignin fraction from the carbon of the two structural parts. The old mass ratio
+          !! lig%m / str%m drifted (str%m initialised as C/0.58 but drawn down as C/0.42), so (1 - rlr) x str%c could
+          !! exceed nonlig%c and the clipped non-lignin flux created carbon.
+          rlr = min(0.8, soil1(j)%lig(k)%c / (soil1(j)%lig(k)%c + soil1(j)%nonlig(k)%c + 1.e-10))
 
           !carbdb%hs_rate=prmt(47) !century slow humus transformation rate d^-1(0.00041_0.00068) original value = 0.000548,
           
@@ -796,6 +799,10 @@
               !!allocation of c and nutrients to different som pools, as well as co2 emissions from different pools
 	            lscta = min(soil1(j)%str(k)%c, lscta)              
               lslcta = min(soil1(j)%lig(k)%c, lslcta)
+              !! jrc20261209c: the non-lignin flux cannot exceed the non-lignin pool (was uncapped: the pool was clipped
+              !! at 1e-10 while the full flux went on to microbes and slow humus)
+              lslncta = min(soil1(j)%nonlig(k)%c, lslncta)
+              lscta = lslcta + lslncta
               
               !! total structural-litter co2, kept whole because it is reported as a c flux
               !! (soil_nutcarb_write). the two nut_np_flow calls below must each receive
