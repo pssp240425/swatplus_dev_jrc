@@ -67,7 +67,7 @@
       
       !! APEX temperature stress equation
       rto = (w%tave - pldb(idp)%t_base) / (pldb(idp)%t_opt - pldb(idp)%t_base)
-      if (rto > 0. .or. rto < 2.) then
+      if (rto > 0. .and. rto < 2.) then   !! jrc 2026-12-13: was .or. (always true); after the 0-1 clamp the old form gave stress-free growth when rto > 4 or -4 < rto < -2
         pcom(j)%plstr(ipl)%strst = Sin(1.5707 * rto)
       else
         pcom(j)%plstr(ipl)%strst = 0.
