@@ -97,16 +97,19 @@
             (1. - manure_om(ifrt)%fnh3n) * manure_om(ifrt)%fminn
 
         if (bsn_cc%cswat == 0) then
-          soil1(j)%tot(l)%n = soil1(j)%tot(l)%n + rtof * fr_mass *   &
-                        manure_om(ifrt)%forgn
           soil1(j)%hact(l)%n = soil1(j)%hact(l)%n + (1. - rtof) * fr_mass * &
                         manure_om(ifrt)%forgn
-          !! static model: rtof share of manure organic P to fresh soil residue (as in
-          !! pl_fert) instead of the diagnostic tot pool, where no process ever used it
+          !! static model: rtof share of manure organic N and P to fresh soil residue instead of
+          !! the diagnostic tot pool, where no process ever used it (P: earlier jrc fix; N: KD-104,
+          !! jrc20261215b). With no plant community there is no residue slot, so N goes to active
+          !! humus and P to stable humus P, the pools nut_nminrl mineralizes.
           if (pcom(j)%npl > 0) then
+            soil1(j)%pl(1)%rsd(l)%abg%n = soil1(j)%pl(1)%rsd(l)%abg%n + rtof * fr_mass *   &
+                        manure_om(ifrt)%forgn
             soil1(j)%pl(1)%rsd(l)%abg%p = soil1(j)%pl(1)%rsd(l)%abg%p + rtof * fr_mass *   &
                         manure_om(ifrt)%forgp
           else
+            soil1(j)%hact(l)%n = soil1(j)%hact(l)%n + rtof * fr_mass * manure_om(ifrt)%forgn
             soil1(j)%hsta(l)%p = soil1(j)%hsta(l)%p + rtof * fr_mass * manure_om(ifrt)%forgp
           end if
           soil1(j)%hsta(l)%p = soil1(j)%hsta(l)%p + (1. - rtof) * fr_mass *  &
