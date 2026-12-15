@@ -60,11 +60,11 @@
       !!======================  
 
       !! all of the fertilizer goes to the ponded water in every carbon mode (jrc20261215a; it was
-      !! added only when cswat == 2, so with cswat == 0 it was reported as applied and lost)
+      !! added only when cswat == 2, so with cswat == 0 it was reported as applied and lost).
+      !! jrc20261215b: org_n is urea-type N, hydrolyzed on application, so it goes to ammonium.
       wet(j)%no3 = wet(j)%no3 + frt_kg * (1. - fertdb(ifrt)%fnh3n) * fertdb(ifrt)%fminn
-      wet(j)%nh3 = wet(j)%nh3 + frt_kg * fertdb(ifrt)%fnh3n * fertdb(ifrt)%fminn
+      wet(j)%nh3 = wet(j)%nh3 + frt_kg * (fertdb(ifrt)%fnh3n * fertdb(ifrt)%fminn + fertdb(ifrt)%forgn)
       wet(j)%solp = wet(j)%solp + frt_kg * fertdb(ifrt)%fminp
-      wet(j)%orgn = wet(j)%orgn + frt_kg * fertdb(ifrt)%forgn
       wet(j)%sedp = wet(j)%sedp + frt_kg * fertdb(ifrt)%forgp
 
 !! summary calculations

@@ -46,14 +46,18 @@
         do it = 1, imax
           read (107,*,iostat=eof) fertdb(it)
           if (eof < 0) exit
-          !! jrc20261215a: fertilizer.frt has no carbon fraction. The fractions cannot tell a manure
-          !! from an organic or slow-release fertilizer (the rest of the mass may be water, ash, K, S,
-          !! a carrier ...), so every entry with organic N or P is noted.
-          if (fertdb(it)%forgn > 0. .or. fertdb(it)%forgp > 0.) then
-            write (9001,*) "NOTE: fertilizer.frt entry ", trim(fertdb(it)%fertnm), " has organic N/P",       &
-              " (forgn =", fertdb(it)%forgn, ", forgp =", fertdb(it)%forgp, "). Applied with fert, its",     &
-              " organic N and P are added without carbon. A manure should be listed in manure_om.frt",      &
-              " (with fcbn) and applied with manu."
+          !! jrc20261215b: org_n means urea-type (amide) N, so two checks are reliable. Mass that is not
+          !! N or P can be K, S, a carrier or water, so the fraction sum cannot show missing carbon.
+          if (fertdb(it)%forgn > 0.466) then
+            write (9001,*) "WARNING: fertilizer.frt entry ", trim(fertdb(it)%fertnm), " has org_n =",        &
+              fertdb(it)%forgn, ", more than urea's 0.466, so it cannot be urea-type N. A manure or",        &
+              " other organic material should be listed in manure_om.frt (with fcbn) and applied with manu."
+          end if
+          if (fertdb(it)%forgp > 0.) then
+            write (9001,*) "WARNING: fertilizer.frt entry ", trim(fertdb(it)%fertnm), " has org_p =",        &
+              fertdb(it)%forgp, ". Mineral fertilizers carry no organic P; a manure or organic fertilizer",  &
+              " (fish, seed or meat-and-bone meal, biosolids) should be listed in manure_om.frt (with",      &
+              " fcbn) and applied with manu."
           end if
         end do
        exit
