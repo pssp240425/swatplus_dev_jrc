@@ -46,6 +46,15 @@
         do it = 1, imax
           read (107,*,iostat=eof) fertdb(it)
           if (eof < 0) exit
+          !! jrc20261215a: fertilizer.frt has no carbon fraction. The fractions cannot tell a manure
+          !! from an organic or slow-release fertilizer (the rest of the mass may be water, ash, K, S,
+          !! a carrier ...), so every entry with organic N or P is noted.
+          if (fertdb(it)%forgn > 0. .or. fertdb(it)%forgp > 0.) then
+            write (9001,*) "NOTE: fertilizer.frt entry ", trim(fertdb(it)%fertnm), " has organic N/P",       &
+              " (forgn =", fertdb(it)%forgn, ", forgp =", fertdb(it)%forgp, "). Applied with fert, its",     &
+              " organic N and P are added without carbon. A manure should be listed in manure_om.frt",      &
+              " (with fcbn) and applied with manu."
+          end if
         end do
        exit
       enddo

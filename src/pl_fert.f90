@@ -13,6 +13,7 @@
       use mgt_operations_module
       use fertilizer_data_module
       use basin_module
+      use maximum_data_module, only : db_mx
       use organic_mineral_mass_module
       use hru_module, only : ihru, fertn, fertp, fertnh3, fertno3, fertorgn, fertorgp, fertp,  &
         fertsolp  
@@ -20,7 +21,6 @@
       use p_balance_module, only : pbal_add, pb_fert_min, pb_fert_org
       use p_balance_module, only : nbal_add, nb_fert_min, nb_fert_org
       use n_opts_module, only : fert_layer_fracs
-      use carbon_module, only : org_to_hs
       use n_opts_module, only : nh4_tag_add, k2_fert_factor
       implicit none 
       
@@ -32,51 +32,45 @@
       integer, intent (in) :: ifrt        !              |fertilizer type from fert data base
       integer, intent (in) :: fertop      !              |fertilizer operation type
       real, intent (in) :: frt_kg         !kg/ha         |total mass of fertilizer applied
-      real :: hs_fr = 0.5                 !fraction      |organic matter sent directly to slow humus (CENTURY)
       real :: fr_ly = 0.                  !fraction      |fraction of fertilizer applied to layer
       real, dimension(100) :: fr_lys = 0. !fraction      |fraction of fertilizer applied to each layer
       integer :: nl_fert = 2              !none          |deepest layer receiving fertilizer
-      real :: c_n_rto                     !              |carbon nitrogen ratio
-      real :: meta_fr                     !              |fraction of metabolic applied to layer
-      real :: pool_fr                     !              |fraction of structural or lignin applied to layer
+      integer :: im = 0                   !none          |manure_om counter
+      logical, dimension(:), allocatable, save :: warned  !  |organic-entry warning written (one per entry)
       logical :: organic_flag
 
       organic_flag = .false.
-      org_frt%m = 0.
-      org_frt%c = 0.
-      org_frt%n = 0.
-      org_frt%p = 0.
-      c_n_rto = 0.
-      meta_fr = 0.
-
       j = ihru
-      
       rtof = man_coef%rtof
-      !! calculate c:n ratio for manure applications for SWAT-C
-      if (bsn_cc%cswat == 2 ) then
-        if (fertdb(ifrt)%forgn > 0. .or. fertdb(ifrt)%forgp > 0. ) then
-          organic_flag = .true.
-        endif
-      endif
-        
-      if (organic_flag) then
-        org_frt%m = frt_kg
-        org_frt%c = fertdb(ifrt)%forgn * frt_kg * 10.0  ! assume a 10:1 carbon to nitrogen ratio.
-        org_frt%n = fertdb(ifrt)%forgn * frt_kg
-        org_frt%p = fertdb(ifrt)%forgp * frt_kg
-        c_n_rto = .175 * org_frt%c / (fertdb(ifrt)%fminn + fertdb(ifrt)%forgn + 1.e-5)
-        !! meta_fr is the fraction of fertilizer that is allocated to metabolic litter pool
-        meta_fr = .85 - .018 * c_n_rto
-      endif
 
-      if (meta_fr < 0.01) then
-        meta_fr = 0.01
-      else
-        if (meta_fr > .7) then
-          meta_fr = .7
+      !! fertilizer.frt has no carbon fraction, so no carbon is added from it (jrc20261215a; the
+      !! earlier forgn x 10 estimate gave a pure organic-N product several kg C per kg applied).
+      !! Organic N and P are added once: CENTURY - to metabolic litter, which releases them over
+      !! weeks to months; static model - rtof to fresh residue, 1 - rtof to stable humus (hsta,
+      !! the humus pool nut_nminrl mineralizes). Manures belong in manure_om.frt, applied with manu.
+      if (fertdb(ifrt)%forgn > 0. .or. fertdb(ifrt)%forgp > 0.) then
+        if (bsn_cc%cswat == 2) organic_flag = .true.
+        if (.not. allocated(warned)) then
+          allocate (warned(0:db_mx%fertparm))
+          warned = .false.
+        end if
+        if (.not. warned(ifrt)) then
+          warned(ifrt) = .true.
+          write (9001,*) "WARNING: fert applies ", trim(fertdb(ifrt)%fertnm), " (fertilizer.frt) with organic N/P;", &
+            " its organic N and P are added but no carbon (fertilizer.frt has none).",                          &
+            " If it is a manure, list it in manure_om.frt with its fcbn and apply it with manu."
+          if (allocated(manure_om)) then
+            do im = 1, size(manure_om)
+              if (trim(manure_om(im)%name) == trim(fertdb(ifrt)%fertnm)) then
+                write (9001,*) "WARNING: ", trim(fertdb(ifrt)%fertnm), " is also in manure_om.frt;",              &
+                  " apply it with manu to add its carbon."
+                exit
+              end if
+            end do
+          end if
         end if
       end if
-      
+
       !! add fertilizer to layer 1 (surf_frac) and the layers below (fert_layer_fracs: layer 2
       !! by default; spread to inject_dep / fert_inc_dep when fert_inc_dep > 0, nitrogen.bsn)
       call fert_layer_fracs (j, chemapp_db(fertop)%surf_frac, chemapp_db(fertop)%inject_dep, fr_lys, nl_fert)
@@ -114,23 +108,14 @@
                        fertdb(ifrt)%forgp
         end if
         
-        !! CENTURY: organic fertilizer is added ONCE - (1-rtof) to slow humus and rtof to
-        !! litter split metabolic / structural. Previously (1-rtof) went to hs AND again to
-        !! meta + str (about 2x the organic N and P), and the rtof share went only to tot.
-        if ((bsn_cc%cswat == 2 ) .and. organic_flag) then
-          hs_fr = 1. - rtof
-          if (org_to_hs >= 0.) hs_fr = org_to_hs
-          pool_fr = hs_fr * fr_ly
-          soil1(j)%hs(l) = soil1(j)%hs(l) + pool_fr * org_frt
-          pool_fr = (1. - hs_fr) * meta_fr * fr_ly
-          soil1(j)%meta(l) = soil1(j)%meta(l) + pool_fr * org_frt
-          pool_fr = (1. - hs_fr) * (1. - meta_fr) * fr_ly
-          soil1(j)%str(l) = soil1(j)%str(l) + pool_fr * org_frt
-          soil1(j)%lig(l) = soil1(j)%lig(l) + 0.175 * pool_fr * org_frt
-          !! nonlignin structural C (str%c = nonlig%c + lig%c is reconstituted in cbn_zhang2)
-          soil1(j)%nonlig(l)%c = soil1(j)%nonlig(l)%c + (1. - 0.175) * pool_fr * org_frt%c
-          soil1(j)%tot(l) = soil1(j)%str(l) + soil1(j)%meta(l) + soil1(j)%hs(l) +           &
-                            soil1(j)%hp(l) + soil1(j)%microb(l)
+        !! CENTURY: organic N and P once, to metabolic litter, without carbon. Metabolic N and P leave
+        !! in proportion to the metabolic C decomposed (nut_np_flow), so they are released at the
+        !! metabolic rate; with low-C:N N most is mineralized as it goes.
+        if (organic_flag) then
+          soil1(j)%meta(l)%n = soil1(j)%meta(l)%n + fr_ly * frt_kg * fertdb(ifrt)%forgn
+          soil1(j)%meta(l)%p = soil1(j)%meta(l)%p + fr_ly * frt_kg * fertdb(ifrt)%forgp
+          soil1(j)%tot(l)%n = soil1(j)%tot(l)%n + fr_ly * frt_kg * fertdb(ifrt)%forgn
+          soil1(j)%tot(l)%p = soil1(j)%tot(l)%p + fr_ly * frt_kg * fertdb(ifrt)%forgp
         end if
 
         call pbal_add (j, l, pb_fert_min, fr_ly * frt_kg * fertdb(ifrt)%fminp)
