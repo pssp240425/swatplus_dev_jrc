@@ -19,7 +19,11 @@ plant.bsn optional keyword lines (after line 3, any order):
 
 Each day, after water uptake (pl_waterup): growth allowed by transpiration
 `bio_te = 10 x k x sum(uptake) / VPD_day` (kg/ha), `VPD_day = max(vpd_min, 0.75 x (e_s(tmax) - e_s(tave) x rhum))`
-(Tanner & Sinclair 1983; daytime VPD as in CropSyst / Kemanian et al. 2005). Water stress becomes
+(Tanner & Sinclair 1983). Daytime VPD follows Tanner & Sinclair (1983, p. 16): daytime e* taken three-quarters of the
+way from e*(Tmin) to e*(Tmax); with the actual vapour pressure e near e*(Tmin) this is 0.75 x (e*(Tmax) - e), the form
+coded here, with e = e*(Tave) x rhum. (They used about two-thirds where Tmin is high; Kemanian et al. 2005 used 2/3 of
+the maximum saturation deficit for their literature compilation. Corrected 2026-12-19: this note previously attributed
+the 0.75 to CropSyst / Kemanian et al. 2005, which do not give it.) Water stress becomes
 `strsw = min(strsw, bio_te / bioday)`, so the shortfall enters reg (growth), leaf-area growth, and the harvest-index
 water-stress sum like any water stress. Transpiration itself is unchanged. Skipped when epmax <= 1e-6 (no demand).
 k applies to total (root + shoot) daily growth, so it is ~1.25x an above-ground k.
@@ -32,3 +36,11 @@ See LRR F round 1 `pretune/tune_te.py` (`tune_te_scores.csv`).
 - LRR F adoption: `te_lim 7.5 0.3`, `te_crop sunf 14`, saff 14, corn / prso 13, with pet_co 1.0. Wheat grain / obs
   0.87-1.20 at Indian Head, Swift Current and Mandan (was up to 2x), sunflower 1.1x (was 2x), Mandan TN no N response
   (as measured). Details: ~/SWAT+Metrics/regions/LRR_F/calibration/round1/README.md.
+
+## References
+- Tanner, C.B., Sinclair, T.R., 1983. Efficient water use in crop production: research or re-search? In: Taylor, H.M.,
+  Jordan, W.R., Sinclair, T.R. (Eds.), Limitations to Efficient Water Use in Crop Production. ASA-CSSA-SSSA, Madison, WI,
+  pp. 1-27. (Equation Y/T = k / (e* - e); daytime e*, p. 16.)
+- Kemanian, A.R., Stockle, C.O., Huggins, D.R., 2005. Transpiration-use efficiency of barley. Agric. For. Meteorol. 130,
+  1-11. (Barley kc 6.6-6.9 Pa shoot + root; literature 3.0-5.9 Pa barley, 2.8-6.7 Pa wheat.)
+Copies: ~/SWAT+Metrics/literature/methods/crop_growth.
