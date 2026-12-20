@@ -1,8 +1,9 @@
-# SWAT+ century_p prototype: primary features by build, jrc20261121a – jrc20261207b
+# SWAT+ century_p prototype: primary features by build, jrc20261121a – jrc20261215b
 
 - **Base:** swatplus-main snapshot of 2026-10-21 (61.0.2.106 line). Builds are cumulative.
-- **Release exe:** jrc20261205b (GitHub release 61.0.2.jrc20261205b), used by parameter release LRR P 2026.12-roundJ.
-- **Latest build:** jrc20261207b.
+- **Release exe:** jrc20261209c, used by parameter release LRR P 2026.12-roundLb (CURRENT, 2026-12-13). The earlier
+  release 2026.12-roundJ used jrc20261205b (GitHub release 61.0.2.jrc20261205b).
+- **Latest build:** jrc20261215b.
 - **Details:** century_p_release_summary.md.
 
 | Build | Date | Primary feature | Status |
@@ -32,8 +33,13 @@
 | 05b | 12-05 | DOM route of surface residue to slow humus (`dom_frac`) | Release exe; route off |
 | 07a | 12-07 | Surface organic layer, DayCent som2 analogue (`sfo_on`) | Not adopted |
 | 07b | 12-07 | Surface organic layer with biomix routing (`sfo_bmix`) | Not adopted |
+| 09a | 12-09 | Transpiration-efficiency limit on daily growth (`te_lim`, `te_crop`) | Opt-in; LRR F |
+| 09b | 12-09 | Snow, frozen-soil and cold-evaporation switches (`snow_opts.bsn`) | `es_cold 2` LRR F; rest not adopted |
+| 09c | 12-09 | Non-lignin structural litter C flux capped by its pool (C-creation bug) | Always on; **in release** (Lb) |
+| 15a | 12-15 | Fertilizer adds no invented C; ponded fertilizer in all carbon modes | Always on; routing replaced by 15b |
+| 15b | 12-15 | Fertilizer org_n as urea-type N; `pl_tstr` stress-test fix; static-model manure N fix (KD-104) | Always on |
 
 - **Build names:** jrc2026MMDD + letter (e.g. 02a = jrc20261202a).
-- **Superseded builds:** 22b, 29a and 30a.
+- **Superseded builds:** 22b, 29a and 30a (and the 15a fertilizer routing).
 - **Defaults:** "Default on" means used when the option file or setting is absent.
-- **Switches:** every change from 22a on has a switch that reproduces the previous build.
+- **Switches:** every change from 22a on has a switch that reproduces the previous build, except the bug fixes in 09c, 15a and 15b.

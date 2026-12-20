@@ -5,18 +5,20 @@ A bulleted version of *Model code and input data updates since the start of the 
 extended to the latest build with the per-build notes in this folder (`jrc<build>_updates.md`).
 
 - **Base:** swatplus-main source snapshot of 2026-10-21 (61.0.2.106 line).
-- **Latest build:** jrc20261207b (tag on branch `jrc/century-p`).
-- **Release build:** jrc20261205b, published as GitHub release 61.0.2.jrc20261205b. It is the exe of parameter release LRR P 2026.12-roundJ.
+- **Latest build:** jrc20261215b (tag on branch `jrc/century-p`).
+- **Release builds:**
+  - jrc20261209c (tag only, no GitHub release) is the exe of parameter release LRR P 2026.12-roundLb (released 2026-12-13; CURRENT).
+  - jrc20261205b, published as GitHub release 61.0.2.jrc20261205b, is the exe of parameter release LRR P 2026.12-roundJ (superseded by Lb).
 - **Naming:** `swatplus-61.0.2.jrc<yyyymmdd><letter>-<platform>-Rel`.
 - **Builds are cumulative.** Each build contains everything in the build before it.
 - **Switches:** from 22a on, each change has a switch, and with the switch off the outputs match the previous build except for date and version stamps.
 - **carbon = 2:** runs need `codes.bsn` carbon = 2. With carbon = 1 the run finishes, but the CENTURY pools are never initialized.
 
 Status tags: **Always on**, **Default on** (used when the option file is absent), **Opt-in**, **In release** (on, or
-calibrated, in the round J release), **Chosen for next recal** (adopted in the SE tuning, not in round J), **Not adopted**,
-**Superseded**, **Output only**.
+calibrated, in the LRR P round J and round Lb releases), **Chosen for next recal** (adopted in the SE tuning, not in
+round J or Lb), **LRR F** (adopted in the LRR F calibration builds), **Not adopted**, **Superseded**, **Output only**.
 
-Round J release settings (params/LRR_P/2026.12-roundJ/model.json):
+LRR P release settings, the same in round J and round Lb (params/LRR_P/<version>/model.json):
 
 - carbon_opts.bsn: `mix_fix 1`, `abco2_file 1`, `till_pools 1` and `dom_frac 0`.
 - carbon_init.bsn: `surf_lig_k 0` and `lyr_sorb 1`.
@@ -126,7 +128,7 @@ Earlier executables have been deleted. Patch and changed source: `swatplus_centu
 - C:P 80 is a placeholder.
 - Lateral organic P is a fixed-concentration load that is not drawn from the soil.
 - CENTURY N erosion skips microbial N.
-- The `pl_tstr` temperature-stress guard is always true.
+- The `pl_tstr` temperature-stress guard is always true (fixed in jrc20261215b).
 - With `tile_layered`, tile NO3 still comes only from the tile layer.
 - 12 `manure_om.frt` entries have fcbn > 0.5.
 
@@ -333,14 +335,111 @@ Earlier executables have been deleted. Patch and changed source: `swatplus_centu
 - **New keys `sfo_on`, `sfo_mix`, `sfo_k`:** one surface organic pool per HRU (a DayCent surface som2 analogue). It decays and is mixed by fauna into layer-1 slow humus.
 - **Result:** a first partial separation. More of the no-till and strip-till gains are kept at the same Florence response.
 
-## jrc20261207b (2026-12-07): surface organic layer with biomix routing (opt-in; **Not adopted**; latest build)
+## jrc20261207b (2026-12-07): surface organic layer with biomix routing (opt-in; **Not adopted**)
 
 - **New key `sfo_bmix`:** scales the biomix transfer of surface material.
 - **Result:**
   - No setting gets Gibbs ST−CT ≥ 2 with Florence 100R−0R above −1.2. DayCent with worm mixing shows the same trade-off.
   - Florence 100R−0R and Shorter NT 0–5 cm are reported as structural misfits of the release.
 
+## jrc20261209a (2026-12-09): transpiration-efficiency limit on daily growth (opt-in; **LRR F**)
+
+- **Problem:** growth is RUE × intercepted PAR, and nothing ties it to the water transpired. In the northern Great
+  Plains, model wheat made about 50 kg biomass per mm transpired (about 2× realistic), so dry years and annual cropping
+  barely limited growth. Mandan spring wheat and sunflower ran 2–3× measured, and the 1988 drought was missed.
+- **New plant.bsn keyword lines:**
+  - `te_lim <k_Pa> [vpd_min]`: k for all crops (Pa; 0 = off; vpd_min default 0.3 kPa).
+  - `te_crop <name> <k_Pa>`: per-crop k, which overrides `te_lim` (up to 50 lines).
+- **Change:** after water uptake, growth allowed by transpiration is 10 × k × uptake / VPD_day, with daytime VPD
+  = 0.75 × (e*(Tmax) − e) (Tanner & Sinclair 1983). The water stress becomes min(strsw, bio_te / bioday), so it acts on
+  growth, leaf area and the harvest index like any water stress. Transpiration itself is unchanged.
+- **k is for total growth** (root + shoot), so it is about 1.25× an above-ground k.
+- **Watch for:** a plant.bsn file, when present, replaces the suite defaults. Write line 3 as `1 1 0.15 1 0.65 0 1`
+  to keep them.
+- **Off by default:** with no `te_lim` / `te_crop` line, output is identical to 07b. LRR P runs do not use it.
+- **LRR F adoption:** `te_lim 7.5 0.3`; `te_crop` sunf 14, saff 14, corn and prso 13; pet_co 1.0.
+  - Wheat grain / observed 0.87–1.20 at Indian Head, Swift Current and Mandan (was up to 2×).
+  - Sunflower 1.1× (was 2×). Mandan TN shows no N response, as measured.
+- **Doc correction (2026-12-19):** the daytime-VPD 0.75 is now credited to Tanner & Sinclair (1983, p. 16). It is not
+  from CropSyst / Kemanian et al. (2005).
+
+## jrc20261209b (2026-12-09): snow, frozen-soil and cold-evaporation switches (opt-in; `es_cold 2` **LRR F**)
+
+- **New optional file `snow_opts.bsn`.** With the file absent, or every switch 0, output is identical to 09a. The
+  settings are echoed to diagnostics.out. Concepts come from the CanSWAT source review, re-implemented, not ported.
+- **Snow and frozen soil (tested, Not adopted):**
+  - `sno_tmp_fix 1`: snowpack temperature carried per HRU. No effect when snow.sno tmp_lag = 1 (the LRR F and template value).
+  - `frz_cn 1 [frz_dmax]`: a frozen layer below the surface (top above 300 mm) raises the CN from the wetness of the
+    layers above it. CN method only. LRR F: runoff +4 to +10 mm/yr; CN2 would need re-tuning.
+  - `sno_trap 1` with `shc`, `sno_wind` and `sno_imp`: single-field snow trapping. Wind above a threshold removes SWE
+    above the snow-holding capacity, or imports part of the deficit. Net drift is added to snowfall, so the water
+    balance closes. With daily-mean wind, `ut_a` is a fitted lump (about 6.4).
+- **Cold evaporation:**
+  - `es_cold 1`: no soil evaporation under snow (≥ 0.5 mm SWE) or from layers at ≤ 0 °C.
+  - `es_cold 2`: as 1, but the snow-covered demand sublimates the pack at any temperature.
+  - `es_rsd_k`: cover coefficient on soil evaporation (upstream 5e-5).
+- **Why:** at Swift Current, upstream evaporated 11 mm/yr from soil under a snowpack on frozen days and 10 mm/yr from
+  bare frozen soil. Overwinter stubble recharge was 15 mm against 47–52 mm measured.
+- **LRR F adoption:** `es_cold 2` in every round-1 run. SWC stubble recharge 15 → 33 mm, fallow 75 → 87 mm, and runoff
+  stays in range (44 mm). CN2 70 kept.
+- **Not done:** rain-on-snow, between-HRU redistribution, and a Green-Ampt frozen path.
+
+## jrc20261209c (2026-12-09): non-lignin structural litter carbon fix (always on; bug also upstream; **In release**, Lb)
+
+- **Bug:** in `cbn_zhang2.f90`, the non-lignin structural decomposition flux was not limited by the non-lignin pool.
+  When it exceeded the pool, the pool was clipped, but the full flux still went to microbial biomass and slow humus,
+  which created carbon.
+- **Cause:** the lignin fraction drifted low, because structural mass is initialized as C / 0.58 but drawn down as C / 0.42.
+- **Found in:** the MT-Toole (LRR F) spin-up, where 0–30 cm SOC grew from 38 to 170 Mg C/ha over 2000 years.
+- **Fix (no switch):**
+  - The lignin fraction is computed from carbon, lig C / (lig C + nonlig C), capped at 0.8.
+  - The non-lignin flux is capped by the non-lignin pool.
+- **Effect:**
+  - The MT-Toole spin-up settles at 40.2 Mg C/ha.
+  - Test fixtures: yields identical; layer SOC changes up to 3.9 % (Gibbs CT) and 5.5 % (Shorter NT), C fluxes up to 19 %.
+  - LRR F scores unchanged to ±0.04 Mg/ha (no long legume or high-residue contrasts there).
+- **Release:** exe of LRR P 2026.12-roundLb (round K onward). Round J was calibrated with 05b.
+
+## jrc20261215a (2026-12-15): fertilizer adds no invented carbon; ponded fertilizer in all modes (always on; **Superseded** in part by 15b)
+
+- **Problem:** fertilizer.frt has no carbon fraction, but under CENTURY a fert operation added an estimate of
+  forgn × 10. A pure organic-N product added several kg C per kg applied. In a test at Gibbs, top-30 cm SOC rose
+  1.9 Mg C/ha from invented carbon.
+- **pl_fert (CENTURY):** organic N and P go once to metabolic litter, with no carbon. 15b replaced this routing.
+- **pl_fert (static model):** unchanged.
+- **pl_fert_wet (kept in 15b):** fertilizer is added to ponded water in every carbon mode. Before, with cswat = 0 it was
+  reported as applied and then lost.
+- **Warnings** in diagnostics.out for fertilizer.frt entries with organic N or P, and for names also in manure_om.frt.
+- **Effect:** the regression cases use no organic fertilizer and are identical to 09c.
+- **test/jrc expected outputs** were refreshed from this build, since 09c had changed the carbon outputs (Linux CI
+  green again).
+
+## jrc20261215b (2026-12-15): fertilizer org_n is urea-type N; temperature-stress and manure-N fixes (always on; latest build)
+
+- **Rule:** fertilizer.frt is for commercial fertilizer only. Manures and organic fertilizers go through manure_om.frt
+  and `manu`, which carry their carbon. This follows the 2026-12-15 urea proposal.
+- **pl_fert:** org_n is urea-type (amide) N.
+  - It goes to ammonium on application in every carbon mode, and is tagged for N2O like mineral ammonium.
+  - Under CENTURY its carbon, 0.43 kg C per kg N (urea C:N), is emitted as CO2 (`rsp_c`). It enters no soil pool.
+  - No rtof split and no additions to `tot`.
+  - org_p should be 0. If present, it is added once, without carbon, to hsta P (static) or metabolic litter P (CENTURY).
+- **pl_fert_wet:** org_n goes to ponded ammonium.
+- **Warnings:** fert_parm_read flags org_n > 0.466 (cannot be urea) and org_p > 0. pl_fert warns once when an applied
+  name is also in manure_om.frt.
+- **pl_tstr fix:** the APEX temperature-stress test used `.or.` and was always true. Very hot days, and days well below
+  t_base, gave growth instead of full stress. Now `.and.`. No change in the two regression cases.
+- **KD-104 (pl_manure, static model):** the rtof share of manure organic N goes to fresh residue, or to active humus N
+  when there is no plant community, instead of `tot%n`, which nothing reads. At Gibbs (cswat 0 manure test), the N
+  balance residual on application days went from −660 to 1.5 kg/ha.
+- **Checks:**
+  - Gibbs CT and Shorter NT are identical to `test/jrc/expected`.
+  - Urea entered as org_n 0.46 vs min_n 0.46: yields, SOC and N and P balances are identical, and rsp_c rises by
+    exactly 0.43 × urea N.
+  - pl_fert_wet is not tested (no ponded case).
+- **Status:** not yet in a parameter release.
+
 ---
 
-Sources: prototype_updates_combined.html (to jrc20261130c) and `jrc20261202a_updates.md` … `jrc20261207b_updates.md`
-with their patches in this folder.
+Sources: prototype_updates_combined.html (to jrc20261130c), `jrc20261202a_updates.md` … `jrc20261215a_updates.md`
+(15b is documented in `jrc20261215a_updates.md`) with their patches in this folder, the branch commit messages, and
+regions/LRR_F/calibration/round1/README.md for the LRR F adoption of 09a and 09b.
