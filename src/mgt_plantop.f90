@@ -61,6 +61,7 @@
       pcom(j)%plg(ipl)%plpet = 0.                         
       pcom(j)%plg(ipl)%laimxfr = 0.
       pcom(j)%plg(ipl)%hi_adj = 0.
+      pcom(j)%plg(ipl)%stem_moved = 0.
       pcom(j)%plg(ipl)%olai = 0.
       pcom(j)%plg(ipl)%dphu = 0.
       pl_mass(j)%root(ipl)%m = 0.

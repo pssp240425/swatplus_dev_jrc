@@ -7,7 +7,7 @@
       use carbon_module
       use organic_mineral_mass_module
       
-      use plant_opts_module, only : hi_abgr, nhi_max
+      use plant_opts_module, only : hi_abgr, nhi_max, stem_rsv, is_triticeae
       implicit none 
       
       integer, intent (in) :: j     !none               |HRU number
@@ -99,6 +99,22 @@
         end if
         !! remainder goes to stem
         pl_mass(j)%stem(ipl)%m = pl_mass(j)%stem(ipl)%m + mass_left
+        !! jrc20261224a stem_rsv: stem reserves fill what growth could not (seed_mass_frac basis as above)
+        if (stem_rsv > 0. .and. pcom(j)%plcur(ipl)%phuacc > 0.5) then
+          if (is_triticeae(pldb(idp)%plantnm)) then
+            if (hi_abgr) then
+              mass_opt = seed_mass_frac * (pl_mass(j)%tot(ipl)%m - pl_mass(j)%root(ipl)%m)
+            else
+              mass_opt = seed_mass_frac * pl_mass(j)%tot(ipl)%m
+            end if
+            mass_add = Min (mass_opt - pl_mass(j)%seed(ipl)%m,                                         &
+              stem_rsv * (pl_mass(j)%stem(ipl)%m + pcom(j)%plg(ipl)%stem_moved) - pcom(j)%plg(ipl)%stem_moved)
+            mass_add = Max (0., mass_add)
+            pcom(j)%plg(ipl)%stem_moved = pcom(j)%plg(ipl)%stem_moved + mass_add
+            pl_mass(j)%seed(ipl)%m = pl_mass(j)%seed(ipl)%m + mass_add
+            pl_mass(j)%stem(ipl)%m = pl_mass(j)%stem(ipl)%m - mass_add
+          end if
+        end if
         pl_mass(j)%ab_gr(ipl)%m = pl_mass(j)%stem(ipl)%m + pl_mass(j)%leaf(ipl)%m + pl_mass(j)%seed(ipl)%m
       else
         !! initialize at initial fractions

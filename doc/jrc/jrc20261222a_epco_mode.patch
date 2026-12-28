@@ -1,0 +1,109 @@
+diff --git a/src/pl_waterup.f90 b/src/pl_waterup.f90
+index f5ebebc..2affd2c 100644
+--- a/src/pl_waterup.f90
++++ b/src/pl_waterup.f90
+@@ -44,7 +44,7 @@
+       use urban_data_module
+       use constituent_mass_module !rtb salt
+       use salt_data_module !rtb salt
+-      use plant_opts_module, only : aer_rootzone, aer_min_dep
++      use plant_opts_module, only : aer_rootzone, aer_min_dep, epco_mode
+       
+       implicit none
+       
+@@ -71,6 +71,8 @@
+       real :: swz = 0.       !mm H2O    |soil water in the zone
+       real :: fcz = 0.       !mm H2O    |field capacity water in the zone
+       real :: ulz = 0.       !mm H2O    |saturation water in the zone
++      real :: comp = 0.      !mm H2O    |unmet demand made up from the water left in the root zone (epco_mode = 1)
++      real :: avl = 0.       !mm H2O    |water left in the root zone (epco_mode = 1)
+       real :: reduc_salt = 0.                                                !rtb salt
+       real :: reduc_salt_min = 0.                                            !rtb salt
+       real :: sw_decrease = 0.                                               !rtb salt
+@@ -161,6 +163,9 @@
+           !! let second layer compensate - 10 mm layer causes problems when root depth is shallow
+           if (k == 2) then
+             wuse = sum      !epco is always 1.0 for second layer
++            if (epco_mode == 1) wuse = sum - sum_wusep
++          else if (epco_mode == 1) then
++            wuse = sum - sump      !! jrc20261222a: own share only; unmet demand is handled after the loop
+           else
+             wuse = sum - sump * (1. - pcom(j)%plcur(ipl)%epco)
+           end if
+@@ -243,6 +248,34 @@
+           pcom(j)%plcur(ipl)%uptake(k) = wuse
+           
+         end do      !! soil layer loop
++
++        !! jrc20261222a: make up epco x unmet demand from the water left in the root zone
++        if (epco_mode == 1 .and. sum_wuse < epmax(ipl)) then
++          if (ir == 0) ir = soil(j)%nly
++          avl = 0.
++          ztop = 0.
++          do k = 1, ir
++            zfr = 1.
++            if (soil(j)%phys(k)%d > pcom(j)%plg(ipl)%root_dep)                               &
++              zfr = (pcom(j)%plg(ipl)%root_dep - ztop) / (soil(j)%phys(k)%d - ztop)
++            avl = avl + zfr * soil(j)%phys(k)%st
++            ztop = soil(j)%phys(k)%d
++          end do
++          comp = amin1 (pcom(j)%plcur(ipl)%epco * (epmax(ipl) - sum_wuse), avl)
++          if (comp > 1.e-6) then
++            ztop = 0.
++            do k = 1, ir
++              zfr = 1.
++              if (soil(j)%phys(k)%d > pcom(j)%plg(ipl)%root_dep)                             &
++                zfr = (pcom(j)%plg(ipl)%root_dep - ztop) / (soil(j)%phys(k)%d - ztop)
++              wuse = comp * zfr * soil(j)%phys(k)%st / avl
++              soil(j)%phys(k)%st = Max(1.e-6, soil(j)%phys(k)%st - wuse)
++              pcom(j)%plcur(ipl)%uptake(k) = pcom(j)%plcur(ipl)%uptake(k) + wuse
++              ztop = soil(j)%phys(k)%d
++            end do
++            sum_wuse = sum_wuse + comp
++          end if
++        end if
+         
+         !! update total soil water in profile
+         soil(j)%sw = 0.
+diff --git a/src/plant_opts_module.f90 b/src/plant_opts_module.f90
+index 3a2d87f..d7c319e 100644
+--- a/src/plant_opts_module.f90
++++ b/src/plant_opts_module.f90
+@@ -67,6 +67,14 @@
+       integer :: n_te_crop = 0
+       character(len=40), dimension(50) :: te_crop_nm = ""
+       real, dimension(50) :: te_crop_k = 0.
++      !! jrc20261222a: plant water uptake compensation form (pl_waterup). plant.bsn optional keyword line:
++      !!   epco_mode <0|1>
++      !! 0 (default) = upstream: each layer's demand is raised by epco x the cumulative demand of the layers above,
++      !!   whether or not that demand was met; total compensation grows with the number of layers;
++      !! 1 = unmet demand only: layers first take their own demand share; then epco x (potential - actual uptake)
++      !!   is drawn from the water left in the root zone, in proportion to that water (layer holding the root
++      !!   depth counted pro rata). epco = share of the day's shortfall that deeper roots can make up.
++      integer :: epco_mode = 0
+ 
+       contains
+ 
+@@ -204,6 +212,14 @@
+                   n_te_crop = n_te_crop - 1
+                 end if
+               end if
++            else if (index(adjustl(line), "epco_mode") == 1) then     !! jrc20261222a
++              tmp = adjustl(line)
++              tmp = tmp(10:)
++              read (tmp, *, iostat=eof) epco_mode
++              if (eof /= 0 .or. epco_mode < 0 .or. epco_mode > 1) then
++                write (9001,*) "WARNING: plant.bsn epco_mode value could not be read; using 0"
++                epco_mode = 0
++              end if
+             else if (n_nodorm == 0) then
+               call parse_nodorm (line)
+             end if
+@@ -245,6 +261,7 @@
+         do k = 1, n_te_crop
+           write (9001,'(a,a,f7.2)') "   te_crop ", trim(te_crop_nm(k)), te_crop_k(k)
+         end do
++        if (epco_mode == 1) write (9001,'(a)') " plant options epco_mode (jrc20261222a): 1 = unmet demand only"
+       end subroutine plant_opts_read
+ 
+ !!    parse "nodorm_crops name1 name2 ..." (keyword optional)

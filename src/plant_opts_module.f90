@@ -67,8 +67,48 @@
       integer :: n_te_crop = 0
       character(len=40), dimension(50) :: te_crop_nm = ""
       real, dimension(50) :: te_crop_k = 0.
+      !! jrc20261222a: plant water uptake compensation form (pl_waterup). plant.bsn optional keyword line:
+      !!   epco_mode <0|1>
+      !! 0 (default) = upstream: each layer's demand is raised by epco x the cumulative demand of the layers above,
+      !!   whether or not that demand was met; total compensation grows with the number of layers;
+      !! 1 = unmet demand only: layers first take their own demand share; then epco x (potential - actual uptake)
+      !!   is drawn from the water left in the root zone, in proportion to that water (layer holding the root
+      !!   depth counted pro rata). epco = share of the day's shortfall that deeper roots can make up.
+      integer :: epco_mode = 0
+
+      !! jrc20261223a: drought floor of the harvest index (pl_seed_gro). plant.bsn optional keyword line:
+      !!   hi_floor <0|1>
+      !! 0 (default) = upstream: water stress lowers the harvest index to harv_idx / 2 at most; plants.plt harv_idx_ws is not used;
+      !! 1 = floor is plants.plt harv_idx_ws (capped at harv_idx). harv_idx_ws <= 0 falls back to harv_idx / 2.
+      !!   Set harv_idx_ws for every crop grown before using 1 (e.g. the template soyb value is 0.01).
+      integer :: hi_floor = 0
+
+      !! jrc20261224a: stem reserves fill grain in Triticeae cereals (pl_partition). plant.bsn optional keyword line:
+      !!   stem_rsv <fraction>
+      !! 0 (default) = upstream: seed can only take the day's growth, so grain stops when drought stops growth.
+      !! > 0: from phuacc 0.5 the shortfall of seed against the current harvest index is taken from stem mass; the total moved
+      !!   per crop is at most this fraction of the stem mass there would be without the transfer.
+      !! Crops: wheat (swht wwht dwht), barley (barl wbar), triticale (trit), cereal rye (rye), and their era copies (name + digits).
+      real :: stem_rsv = 0.
 
       contains
+
+!!    true for annual Triticeae grains: exact plants.plt name, or that name followed by digits only (era copies, e.g. barl80)
+      logical function is_triticeae (cname)
+        character(len=*), intent (in) :: cname
+        character(len=4), dimension(7), parameter :: nm = ["swht", "wwht", "dwht", "barl", "wbar", "trit", "rye "]
+        integer :: k, n
+        is_triticeae = .false.
+        do k = 1, size(nm)
+          n = len_trim(nm(k))
+          if (len_trim(cname) < n) cycle
+          if (cname(1:n) /= nm(k)(1:n)) cycle
+          if (verify(trim(cname(n+1:)), "0123456789") == 0) then
+            is_triticeae = .true.
+            return
+          end if
+        end do
+      end function is_triticeae
 
 !!    transpiration-efficiency coefficient (Pa) for a crop; 0 = no limit
       real function te_k_for (cname)
@@ -204,6 +244,30 @@
                   n_te_crop = n_te_crop - 1
                 end if
               end if
+            else if (index(adjustl(line), "epco_mode") == 1) then     !! jrc20261222a
+              tmp = adjustl(line)
+              tmp = tmp(10:)
+              read (tmp, *, iostat=eof) epco_mode
+              if (eof /= 0 .or. epco_mode < 0 .or. epco_mode > 1) then
+                write (9001,*) "WARNING: plant.bsn epco_mode value could not be read; using 0"
+                epco_mode = 0
+              end if
+            else if (index(adjustl(line), "hi_floor") == 1) then      !! jrc20261223a
+              tmp = adjustl(line)
+              tmp = tmp(9:)
+              read (tmp, *, iostat=eof) hi_floor
+              if (eof /= 0 .or. hi_floor < 0 .or. hi_floor > 1) then
+                write (9001,*) "WARNING: plant.bsn hi_floor value could not be read; using 0"
+                hi_floor = 0
+              end if
+            else if (index(adjustl(line), "stem_rsv") == 1) then      !! jrc20261224a
+              tmp = adjustl(line)
+              tmp = tmp(9:)
+              read (tmp, *, iostat=eof) stem_rsv
+              if (eof /= 0 .or. stem_rsv < 0. .or. stem_rsv > 1.) then
+                write (9001,*) "WARNING: plant.bsn stem_rsv value could not be read; using 0"
+                stem_rsv = 0.
+              end if
             else if (n_nodorm == 0) then
               call parse_nodorm (line)
             end if
@@ -245,6 +309,9 @@
         do k = 1, n_te_crop
           write (9001,'(a,a,f7.2)') "   te_crop ", trim(te_crop_nm(k)), te_crop_k(k)
         end do
+        if (epco_mode == 1) write (9001,'(a)') " plant options epco_mode (jrc20261222a): 1 = unmet demand only"
+        if (hi_floor == 1) write (9001,'(a)') " plant options hi_floor (jrc20261223a): 1 = drought floor is harv_idx_ws"
+        if (stem_rsv > 0.) write (9001,'(a,f6.3)') " plant options stem_rsv (jrc20261224a), max fraction of stem to grain: ", stem_rsv
       end subroutine plant_opts_read
 
 !!    parse "nodorm_crops name1 name2 ..." (keyword optional)

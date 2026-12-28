@@ -13,6 +13,7 @@
          real :: laimxfr_p = 0.         !! 
          real :: hi_adj = 0.            !! (kg/ha)/(kg/ha)  |temperature adjusted harvest index for current time during growing season
          real :: hi_prev = 0.           !! (kg/ha)/(kg/ha)  |optimal harvest index for current time during growing season
+         real :: stem_moved = 0.        !! kg/ha            |stem mass moved to grain by this crop (plant.bsn stem_rsv, jrc20261224a)
          real :: olai = 0.              !!                  |leaf area index (0-1) when leaf area decline begins
          real :: dphu = 0.              !!                  |phu accumulated (0-1) when leaf area decline begins
          real :: d_senes = 0.           !! days             !days since start of senescence
@@ -159,6 +160,7 @@
         plg%laimxfr_p = 0.         !! 
         plg%hi_adj = 0.            !! (kg/ha)/(kg/ha)  |temperature adjusted harvest index for current time during growing season
         plg%hi_prev = 0.           !! (kg/ha)/(kg/ha)  |optimal harvest index for current time during growing season
+        plg%stem_moved = 0.        !! kg/ha            |stem mass moved to grain by this crop
         plg%olai = 0.              !!                  |leaf area index (0-1) when leaf area decline begins
         plg%dphu = 0.              !!                  |phu accumulated (0-1) when leaf area decline begins
         plg%d_senes = 0.           !! days             !days since start of senescence

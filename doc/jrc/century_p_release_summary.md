@@ -5,18 +5,20 @@ A bulleted version of *Model code and input data updates since the start of the 
 extended to the latest build with the per-build notes in this folder (`jrc<build>_updates.md`).
 
 - **Base:** swatplus-main source snapshot of 2026-10-21 (61.0.2.106 line).
-- **Latest build:** jrc20261215b (tag on branch `jrc/century-p`).
+- **Latest tagged build:** jrc20261215b (tag on branch `jrc/century-p`).
+- **Later untagged builds:** jrc20261222a, 23a and 24a, committed together on the branch after jrc20261215b. All three are switches that are off by default. They are in no parameter release.
 - **Release builds:**
-  - jrc20261209c (tag only, no GitHub release) is the exe of parameter release LRR P 2026.12-roundLb (released 2026-12-13; CURRENT).
+  - jrc20261209c, published as GitHub release 61.0.2.jrc20261209c (2026-12-28), is the exe of parameter release LRR P 2026.12-roundLb (released 2026-12-13; CURRENT).
   - jrc20261205b, published as GitHub release 61.0.2.jrc20261205b, is the exe of parameter release LRR P 2026.12-roundJ (superseded by Lb).
 - **Naming:** `swatplus-61.0.2.jrc<yyyymmdd><letter>-<platform>-Rel`.
 - **Builds are cumulative.** Each build contains everything in the build before it.
-- **Switches:** from 22a on, each change has a switch, and with the switch off the outputs match the previous build except for date and version stamps.
+- **Switches:** from jrc20261122a on, each change has a switch, and with the switch off the outputs match the previous build except for date and version stamps.
 - **carbon = 2:** runs need `codes.bsn` carbon = 2. With carbon = 1 the run finishes, but the CENTURY pools are never initialized.
 
 Status tags: **Always on**, **Default on** (used when the option file is absent), **Opt-in**, **In release** (on, or
 calibrated, in the LRR P round J and round Lb releases), **Chosen for next recal** (adopted in the SE tuning, not in
-round J or Lb), **LRR F** (adopted in the LRR F calibration builds), **Not adopted**, **Superseded**, **Output only**.
+round J or Lb), **LRR F** / **LRR H** (adopted in
+that region's calibration builds; provisional, not a release), **Untagged** (on the branch, no tag), **Not adopted**, **Superseded**, **Output only**.
 
 LRR P release settings, the same in round J and round Lb (params/LRR_P/<version>/model.json):
 
@@ -414,7 +416,7 @@ Earlier executables have been deleted. Patch and changed source: `swatplus_centu
 - **test/jrc expected outputs** were refreshed from this build, since 09c had changed the carbon outputs (Linux CI
   green again).
 
-## jrc20261215b (2026-12-15): fertilizer org_n is urea-type N; temperature-stress and manure-N fixes (always on; latest build)
+## jrc20261215b (2026-12-15): fertilizer org_n is urea-type N; temperature-stress and manure-N fixes (always on; latest tagged build)
 
 - **Rule:** fertilizer.frt is for commercial fertilizer only. Manures and organic fertilizers go through manure_om.frt
   and `manu`, which carry their carbon. This follows the 2026-12-15 urea proposal.
@@ -438,8 +440,55 @@ Earlier executables have been deleted. Patch and changed source: `swatplus_centu
   - pl_fert_wet is not tested (no ponded case).
 - **Status:** not yet in a parameter release.
 
+## jrc20261222a (2026-12-22): root water uptake makes up unmet demand only (opt-in; **LRR F**; **Untagged**)
+
+- **Problem:** upstream, every layer below the second gets epco × the cumulative demand above it, whether or not that
+  demand was met. Total compensation therefore grows with the number of soil layers.
+- **New plant.bsn keyword line `epco_mode 1`** (default 0 = upstream):
+  - Layers first take their own share. Layer 2 still makes up layer 1.
+  - Then epco × (potential − actual uptake) is drawn from the water left in the root zone, in proportion to that water.
+- **epco values are not interchangeable between modes:** mode 1 at 0.5 is close to mode 0 at 0.05 on the LRR F grid.
+- **Effect:** much less dependence on the soil grid. Swift Current fallow wheat, standard to finer grid:
+  - mode 0, epco 0.05: 1696 → 2079 kg/ha.
+  - mode 1, epco 0.5: 1678 → 1673 kg/ha.
+- **Off by default:** test/jrc is identical with the option off, and 20 LRR F cases (600 files) are identical to 09c.
+- **LRR F adoption (provisional, 2026-12-25):** `epco_mode 1` with one regional epco of 0.93 (crop set 3000).
+- **Not used by** LRR P, or by LRR H, where it gave no gain without refitting the crops.
+
+## jrc20261223a (2026-12-23): drought floor of the harvest index from plants.plt (opt-in; **LRR H**; **Untagged**)
+
+- **Problem:** water stress can lower the harvest index to half of `harv_idx`, a hard-coded floor. The plants.plt value
+  `harv_idx_ws` is not used for grain harvest.
+- **New plant.bsn keyword line `hi_floor 1`** (default 0 = upstream): the floor is `harv_idx_ws`, capped at `harv_idx`.
+  A value ≤ 0 falls back to `harv_idx` / 2.
+- **Watch for:** set `harv_idx_ws` for every crop grown before using it. The template values were never exercised (soyb is 0.01).
+- **Off by default:** 5 LRR H and LRR F cases (550 files) are identical to 09c apart from the version stamp, and test/jrc is identical.
+- **LRR H adoption (2026-12-23):** on, with provisional sorghum and millet values. LRR H runs a separate executable, 09c plus
+  this option only (`jrc20261209c_hifloor`), so it does not have the 15a/15b fertilizer and manure changes or 22a.
+- **Not used by** LRR P, or by LRR F, where a refit with it scored worse than without it.
+
+## jrc20261224a (2026-12-24): stem reserves fill grain in wheat, barley, triticale and rye (opt-in; **LRR F**; **Untagged**)
+
+- **Problem:** seed takes at most the day's growth. When drought stops growth during grain fill, grain stops too,
+  whatever the harvest index. Barley and winter wheat ran 40–45 % below county yields in north-central Montana.
+- **New plant.bsn keyword line `stem_rsv <fraction>`** (default 0 = off):
+  - From heat-unit fraction 0.5, the shortfall of seed against the current harvest index is taken from stem mass.
+  - The total moved per crop is at most the fraction × (stem mass + mass already moved).
+- **Crops (fixed list):** swht, wwht, dwht, barl, wbar, trit, rye, and their era copies (name + digits).
+- **Independent of `hi_floor`:** this delivers grain up to the current harvest index; `hi_floor` limits how far drought lowers that index.
+- **Value 0.3:** fixed from literature, not fitted (Inoue et al. 2004, wheat). The range is wide and only one study was read.
+- **Effect at 0.3:** grain of these cereals +3 % on average, up to +68 % in single dry years. Other crops are unchanged.
+- **Known gap:** stem and seed carbon contents differ (0.46 and 0.45), so about 1 % of the moved carbon drops out of the plant total.
+- **Off by default:** 18 LRR F cases (666 files) and test/jrc (10 files) are identical to the previous build.
+- **LRR F adoption (provisional, 2026-12-25):** `stem_rsv 0.3` in crop set 3000; `hi_floor` off.
+- **Not used by** LRR P or LRR H.
+
+**For 22a–24a:** put these keyword lines before `nodorm_crops` in plant.bsn, and use them only with an executable that knows
+them. Older executables read an unknown line as a crop list.
+
 ---
 
 Sources: prototype_updates_combined.html (to jrc20261130c), `jrc20261202a_updates.md` … `jrc20261215a_updates.md`
-(15b is documented in `jrc20261215a_updates.md`) with their patches in this folder, the branch commit messages, and
-regions/LRR_F/calibration/round1/README.md for the LRR F adoption of 09a and 09b.
+(15b is documented in `jrc20261215a_updates.md`), `jrc20261222a_updates.md` … `jrc20261224a_updates.md`, with their patches in this folder, the branch commit messages, and
+regions/LRR_F/calibration/round1/README.md for the LRR F adoption of 09a and 09b,
+regions/LRR_F/calibration/yield3 for 22a and 24a, and regions/LRR_H/calibration/round1 for 23a.

@@ -44,7 +44,7 @@
       use urban_data_module
       use constituent_mass_module !rtb salt
       use salt_data_module !rtb salt
-      use plant_opts_module, only : aer_rootzone, aer_min_dep
+      use plant_opts_module, only : aer_rootzone, aer_min_dep, epco_mode
       
       implicit none
       
@@ -71,6 +71,8 @@
       real :: swz = 0.       !mm H2O    |soil water in the zone
       real :: fcz = 0.       !mm H2O    |field capacity water in the zone
       real :: ulz = 0.       !mm H2O    |saturation water in the zone
+      real :: comp = 0.      !mm H2O    |unmet demand made up from the water left in the root zone (epco_mode = 1)
+      real :: avl = 0.       !mm H2O    |water left in the root zone (epco_mode = 1)
       real :: reduc_salt = 0.                                                !rtb salt
       real :: reduc_salt_min = 0.                                            !rtb salt
       real :: sw_decrease = 0.                                               !rtb salt
@@ -161,6 +163,9 @@
           !! let second layer compensate - 10 mm layer causes problems when root depth is shallow
           if (k == 2) then
             wuse = sum      !epco is always 1.0 for second layer
+            if (epco_mode == 1) wuse = sum - sum_wusep
+          else if (epco_mode == 1) then
+            wuse = sum - sump      !! jrc20261222a: own share only; unmet demand is handled after the loop
           else
             wuse = sum - sump * (1. - pcom(j)%plcur(ipl)%epco)
           end if
@@ -243,6 +248,34 @@
           pcom(j)%plcur(ipl)%uptake(k) = wuse
           
         end do      !! soil layer loop
+
+        !! jrc20261222a: make up epco x unmet demand from the water left in the root zone
+        if (epco_mode == 1 .and. sum_wuse < epmax(ipl)) then
+          if (ir == 0) ir = soil(j)%nly
+          avl = 0.
+          ztop = 0.
+          do k = 1, ir
+            zfr = 1.
+            if (soil(j)%phys(k)%d > pcom(j)%plg(ipl)%root_dep)                               &
+              zfr = (pcom(j)%plg(ipl)%root_dep - ztop) / (soil(j)%phys(k)%d - ztop)
+            avl = avl + zfr * soil(j)%phys(k)%st
+            ztop = soil(j)%phys(k)%d
+          end do
+          comp = amin1 (pcom(j)%plcur(ipl)%epco * (epmax(ipl) - sum_wuse), avl)
+          if (comp > 1.e-6) then
+            ztop = 0.
+            do k = 1, ir
+              zfr = 1.
+              if (soil(j)%phys(k)%d > pcom(j)%plg(ipl)%root_dep)                             &
+                zfr = (pcom(j)%plg(ipl)%root_dep - ztop) / (soil(j)%phys(k)%d - ztop)
+              wuse = comp * zfr * soil(j)%phys(k)%st / avl
+              soil(j)%phys(k)%st = Max(1.e-6, soil(j)%phys(k)%st - wuse)
+              pcom(j)%plcur(ipl)%uptake(k) = pcom(j)%plcur(ipl)%uptake(k) + wuse
+              ztop = soil(j)%phys(k)%d
+            end do
+            sum_wuse = sum_wuse + comp
+          end if
+        end if
         
         !! update total soil water in profile
         soil(j)%sw = 0.

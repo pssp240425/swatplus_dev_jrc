@@ -1,9 +1,9 @@
-# SWAT+ century_p prototype: primary features by build, jrc20261121a – jrc20261215b
+# SWAT+ century_p prototype: primary features by build, jrc20261121a – jrc20261224a
 
 - **Base:** swatplus-main snapshot of 2026-10-21 (61.0.2.106 line). Builds are cumulative.
-- **Release exe:** jrc20261209c, used by parameter release LRR P 2026.12-roundLb (CURRENT, 2026-12-13). The earlier
+- **Release exe:** jrc20261209c (GitHub release 61.0.2.jrc20261209c), used by parameter release LRR P 2026.12-roundLb (CURRENT, 2026-12-13). The earlier
   release 2026.12-roundJ used jrc20261205b (GitHub release 61.0.2.jrc20261205b).
-- **Latest build:** jrc20261215b.
+- **Latest tagged build:** jrc20261215b. Builds 22a–24a of December are on the branch, untagged, and in no parameter release.
 - **Details:** century_p_release_summary.md.
 
 | Build | Date | Primary feature | Status |
@@ -38,8 +38,11 @@
 | 09c | 12-09 | Non-lignin structural litter C flux capped by its pool (C-creation bug) | Always on; **in release** (Lb) |
 | 15a | 12-15 | Fertilizer adds no invented C; ponded fertilizer in all carbon modes | Always on; routing replaced by 15b |
 | 15b | 12-15 | Fertilizer org_n as urea-type N; `pl_tstr` stress-test fix; static-model manure N fix (KD-104) | Always on |
+| 22a (Dec) | 12-22 | Root water uptake makes up unmet demand only (`epco_mode`) | Opt-in; LRR F |
+| 23a (Dec) | 12-23 | Drought floor of the harvest index from plants.plt (`hi_floor`) | Opt-in; LRR H |
+| 24a (Dec) | 12-24 | Stem reserves fill grain in wheat, barley, triticale and rye (`stem_rsv`) | Opt-in; LRR F |
 
-- **Build names:** jrc2026MMDD + letter (e.g. 02a = jrc20261202a).
+- **Build names:** jrc2026MMDD + letter (e.g. 02a = jrc20261202a). 22a and 23a occur in both months; "(Dec)" marks the December builds.
 - **Superseded builds:** 22b, 29a and 30a (and the 15a fertilizer routing).
-- **Defaults:** "Default on" means used when the option file or setting is absent.
-- **Switches:** every change from 22a on has a switch that reproduces the previous build, except the bug fixes in 09c, 15a and 15b.
+- **Defaults:** "Default on" means used when the option file or setting is absent. LRR F and LRR H settings are provisional, not releases.
+- **Switches:** every change from 22a (Nov) on has a switch that reproduces the previous build, except the bug fixes in 09c, 15a and 15b.

@@ -1,6 +1,7 @@
       subroutine pl_seed_gro(j)
       
       use plant_data_module
+      use plant_opts_module, only : hi_floor
       use basin_module
       use hru_module, only : ep_day,  ipl, pet_day
       use plant_module
@@ -40,6 +41,10 @@
         if (pcom(j)%plg(ipl)%plpet > 1.e-6) then
           etr = 100. * pcom(j)%plg(ipl)%plet / pcom(j)%plg(ipl)%plpet
           ajhi_min = ajhi / 2.
+          !! jrc20261223a (plant.bsn hi_floor 1): drought floor from plants.plt harv_idx_ws
+          if (hi_floor == 1 .and. pldb(idp)%wsyf > 0. .and. pldb(idp)%hvsti > 1.e-6) then
+            ajhi_min = ajhi * Min(1., pldb(idp)%wsyf / pldb(idp)%hvsti)
+          end if
           ajhi = (ajhi - ajhi_min) * (etr / (etr + Exp(6.13 - .0883 * etr))) + ajhi_min
           if (ajhi >  pldb(idp)%hvsti) then
             ajhi = pldb(idp)%hvsti
