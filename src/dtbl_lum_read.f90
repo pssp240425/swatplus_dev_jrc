@@ -191,6 +191,37 @@
                     endif
                   end do
                             
+                case ("manure")
+                  !! jrc: the "manure" action had no crosswalk, so act_typ stayed 0 and an empty manure was applied.
+                  !! act_typ = manure_db (manure.frt) index, matched as for "manu" in read_mgtops: by manure.frt name,
+                  !! then by its manure_om.frt record name (org_min)
+                  do idb = 1, db_mx%manureparm
+                    if (dtbl_lum(i)%act(iac)%option == manure_db(idb)%name) then
+                      dtbl_lum(i)%act_typ(iac) = idb
+                      exit
+                    endif
+                  end do
+                  if (dtbl_lum(i)%act_typ(iac) == 0) then
+                    do idb = 1, db_mx%manureparm
+                      if (dtbl_lum(i)%act(iac)%option == manure_db(idb)%org_min) then
+                        dtbl_lum(i)%act_typ(iac) = idb
+                        write (9001,*) "NOTE: decision table manure ", trim(dtbl_lum(i)%act(iac)%option),          &
+                          " matched manure_om name; using manure.frt record ", trim(manure_db(idb)%name)
+                        exit
+                      endif
+                    end do
+                  end if
+                  if (dtbl_lum(i)%act_typ(iac) == 0) write (9001,*) "WARNING: decision table ",                    &
+                    trim(dtbl_lum(i)%name), " manure ", trim(dtbl_lum(i)%act(iac)%option),                         &
+                    " not found in manure.frt; no nutrients applied"
+                  !xwalk application type with chemical application data base
+                  do idb = 1, db_mx%chemapp_db
+                    if (dtbl_lum(i)%act(iac)%file_pointer == chemapp_db(idb)%name) then
+                      dtbl_lum(i)%act_app(iac) = idb
+                      exit
+                    endif
+                  end do
+
                 case ("manure_demand")
                   !fert name with manure allocation source object
                   !xwalk application type with chemical application data base

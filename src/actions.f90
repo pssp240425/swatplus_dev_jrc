@@ -31,6 +31,7 @@
       use water_allocation_module
 
       use n_opts_module, only : cur_inject_dep
+      use carbon_module, only : hsc_d, man_c_applied
       implicit none
       
       external :: cn2_init, cs_fert, curno, hru_fr_change, hru_lum_init, mgt_harvbiomass, mgt_harvgrain, &
@@ -381,12 +382,20 @@
             
             if (pcom(j)%dtbl(idtbl)%num_actions(iac) <= Int(d_tbl%act(iac)%const2)) then
               ipl = 1
-              ifrt = d_tbl%act_typ(iac)               !fertilizer type from fert data base
+              ifrt = d_tbl%act_typ(iac)               !manure type from manure data base (manure.frt)
               frt_kg = d_tbl%act(iac)%const           !amount applied in kg/ha
               ifertop = d_tbl%act_app(iac)            !surface application fraction from chem app data base
 
               cur_inject_dep = chemapp_db(ifertop)%inject_dep
-              call pl_manure (ifrt, frt_kg, chemapp_db(ifertop)%surf_frac)
+              !! ifrt is the manure_db (manure.frt) index; nutrients are in manure_om, reached through iorg_min
+              !! (as for "manu" in mgt_sched). 0 = name not found: empty manure record, warned in dtbl_lum_read
+              man_c_applied = 0.
+              if (ifrt > 0) then
+                call pl_manure (manure_db(ifrt)%iorg_min, frt_kg, chemapp_db(ifertop)%surf_frac)
+              else
+                call pl_manure (0, frt_kg, chemapp_db(ifertop)%surf_frac)
+              end if
+              hsc_d(j)%man_app_c = hsc_d(j)%man_app_c + man_c_applied
               call salt_fert(j,ifrt,frt_kg,ifertop) !rtb salt 
               call cs_fert(j,ifrt,frt_kg,ifertop) !rtb cs
               if (pco%mgtout == "y") then
