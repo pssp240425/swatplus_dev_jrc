@@ -4,21 +4,27 @@ A bulleted version of *Model code and input data updates since the start of the 
 (prototype_updates_combined.html / SWAT+_century_p_prototype_updates.pdf, which ends at jrc20261130c),
 extended to the latest build with the per-build notes in this folder (`jrc<build>_updates.md`).
 
+- **Status as of:** 2026-12-31.
 - **Base:** swatplus-main source snapshot of 2026-10-21 (61.0.2.106 line).
 - **Latest tagged build:** jrc20261215b (tag on branch `jrc/century-p`).
-- **Later untagged builds:** jrc20261222a, 23a and 24a, committed together on the branch after jrc20261215b. All three are switches that are off by default. They are in no parameter release.
+- **Later untagged builds:**
+  - Committed and on the fork: jrc20261222a, 23a and 24a (commit 6afd818; switches, off by default), then the decision-table manure fix (commit 2e702ef; always on, no build name of its own).
+  - Not committed: jrc20261230a (`passive_min`; in the working tree) and jrc20261231a (30a + tillage partial-layer fix; the fix is only a patch file). jrc20261231a is the latest build.
 - **Release builds:**
   - jrc20261209c, published as GitHub release 61.0.2.jrc20261209c (2026-12-28), is the exe of parameter release LRR P 2026.12-roundLb (released 2026-12-13; CURRENT).
   - jrc20261205b, published as GitHub release 61.0.2.jrc20261205b, is the exe of parameter release LRR P 2026.12-roundJ (superseded by Lb).
+- **Provisional parameter sets** (2026-12-30; Mac executables only, no Linux build, no GitHub release):
+  - LRR F 2026.12c-round6-provisional runs jrc20261224a. It replaces 2026.12 and 2026.12b, which use the same exe.
+  - LRR H 2026.12-r4-provisional runs jrc20261209c_hifloor, which is 09c plus `hi_floor` only.
 - **Naming:** `swatplus-61.0.2.jrc<yyyymmdd><letter>-<platform>-Rel`.
 - **Builds are cumulative.** Each build contains everything in the build before it.
-- **Switches:** from jrc20261122a on, each change has a switch, and with the switch off the outputs match the previous build except for date and version stamps.
+- **Switches:** from jrc20261122a on, each change has a switch, and with the switch off the outputs match the previous build except for date and version stamps. The exceptions are the bug fixes, which have no switch: 09c, 15a, 15b, the decision-table manure fix (2e702ef) and the tillage fix in 31a.
 - **carbon = 2:** runs need `codes.bsn` carbon = 2. With carbon = 1 the run finishes, but the CENTURY pools are never initialized.
 
 Status tags: **Always on**, **Default on** (used when the option file is absent), **Opt-in**, **In release** (on, or
 calibrated, in the LRR P round J and round Lb releases), **Chosen for next recal** (adopted in the SE tuning, not in
 round J or Lb), **LRR F** / **LRR H** (adopted in
-that region's calibration builds; provisional, not a release), **Untagged** (on the branch, no tag), **Not adopted**, **Superseded**, **Output only**.
+that region's calibration builds; provisional, not a release), **Untagged** (on the branch, no tag), **Uncommitted** (not on the branch yet), **Not adopted**, **Superseded**, **Output only**.
 
 LRR P release settings, the same in round J and round Lb (params/LRR_P/<version>/model.json):
 
@@ -483,12 +489,56 @@ Earlier executables have been deleted. Patch and changed source: `swatplus_centu
 - **LRR F adoption (provisional, 2026-12-25):** `stem_rsv 0.3` in crop set 3000; `hi_floor` off.
 - **Not used by** LRR P or LRR H.
 
+**Parameter sets for 22a–24a:** none is in a full release. The provisional set LRR F 2026.12c uses 22a and 24a; LRR H 2026.12-r4 uses 23a.
+
 **For 22a–24a:** put these keyword lines before `nodorm_crops` in plant.bsn, and use them only with an executable that knows
 them. Older executables read an unknown line as a crop list.
+
+## Commit 2e702ef (2026-12-28): decision-table manure applied with the right nutrient record (always on; **Untagged**; no build name)
+
+- **Problem:** the land-use decision-table action `manure` never matched its manure name, so it added no nutrients.
+- **Fix:**
+  - The name is matched to manure.frt, then to the manure_om record name. The application type is matched to chem_app.ops.
+  - Nutrients are reached through `iorg_min`, as the scheduled `manu` operation already does.
+  - The applied manure carbon is now reported (`man_app_c`).
+- **Warning:** diagnostics.out says when a name is not found; no nutrients are applied then.
+- **Effect:** a decision-table application adds the same N and P as the same scheduled one. Gibbs CT and Shorter NT are unchanged.
+- **In builds:** jrc20261230a and 31a. Not in the release exes, and not in the LRR F or LRR H provisional exes.
+
+## jrc20261230a (2026-12-30): minimum passive share of starting carbon (opt-in; **Not adopted**; **Uncommitted**)
+
+- **Problem:** Mathers (2026) eq. 2 is fitted to the lowest carbon at each texture. On carbon-rich layers it gives a small
+  passive share (0.26–0.27 at Rollette and Melfort), against 54–62 % measured as resistant carbon at four sites.
+- **New carbon_opts.bsn key `passive_min`** (default 0 = off): the least passive share of layer carbon at the start.
+  - It applies only where silt + clay ≥ 35 %, and the 0.96 cap still holds.
+  - Total starting carbon and the microbial share do not change.
+- **Off by default:** 633 LRR F values and test/jrc (10 files) are identical with the option off.
+- **LRR F trial (round 7, 0.55 with hs_rate refitted):** calibration scores and yields equal the current set. Results were
+  mixed at carbon-rich sites and further from measured on farm fields (0.149 vs 0.184; measured 0.28 Mg C/ha/yr).
+- **Status:** not adopted (2026-12-30). It is one of the 13 fitted settings in the LRR F final fit, where the data so far
+  do not constrain it.
+
+## jrc20261231a (2026-12-31): tillage factor in partly tilled layers (always on; bug also upstream; **Uncommitted**; latest build)
+
+- **Bug (`mgt_tillfactor.f90`, upstream since 2026-05-06):**
+  - In a layer the implement only partly reaches, the tillage factor was multiplied by the share **not** tilled.
+  - A shallow pass also erased the factor left in deeper layers by an earlier, deeper pass.
+- **Fix (no switch):** the tilled share is used, and layers below the tillage depth keep their factor.
+- **Effect:**
+  - test/jrc: yields identical; single carbon and water values change by up to 10 %.
+  - LRR H (four trials): no-till minus tilled changes by ≤ 0.2 Mg C/ha per layer, and tilled levels by ≤ 0.6.
+  - LRR F (set 9200): soil C score −227.4 → −228.1; no-till gain in continuous wheat 1.06 → 1.38 Mg C/ha per 26 years;
+    Indian Head yields up to 11 % higher.
+  - LRR P: not tested.
+- **Watch for:** every released and provisional set was calibrated with the fault in. Use the fix only with a refit, not with those sets.
+- **Status:** used by the LRR F final fit (running on 2026-12-31) and planned for the LRR H final fit (set up, not started).
+- **Where:** regions/LRR_H/calibration/round4/tillage/tillfactor_partial_layer.patch. It is not yet in the shared source.
 
 ---
 
 Sources: prototype_updates_combined.html (to jrc20261130c), `jrc20261202a_updates.md` … `jrc20261215a_updates.md`
 (15b is documented in `jrc20261215a_updates.md`), `jrc20261222a_updates.md` … `jrc20261224a_updates.md`, with their patches in this folder, the branch commit messages, and
 regions/LRR_F/calibration/round1/README.md for the LRR F adoption of 09a and 09b,
-regions/LRR_F/calibration/yield3 for 22a and 24a, and regions/LRR_H/calibration/round1 for 23a.
+regions/LRR_F/calibration/yield3 for 22a and 24a, regions/LRR_H/calibration/round1 for 23a,
+regions/LRR_F/calibration/round7 for 30a, and regions/LRR_H/calibration/round4/tillage and regions/LRR_F/calibration/final for 31a.
+30a and 31a have no `_updates.md` notes yet.

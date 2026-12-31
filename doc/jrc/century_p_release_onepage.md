@@ -1,9 +1,12 @@
-# SWAT+ century_p prototype: primary features by build, jrc20261121a – jrc20261224a
+# SWAT+ century_p prototype: primary features by build, jrc20261121a – jrc20261231a
 
+- **Status as of:** 2026-12-31.
 - **Base:** swatplus-main snapshot of 2026-10-21 (61.0.2.106 line). Builds are cumulative.
 - **Release exe:** jrc20261209c (GitHub release 61.0.2.jrc20261209c), used by parameter release LRR P 2026.12-roundLb (CURRENT, 2026-12-13). The earlier
   release 2026.12-roundJ used jrc20261205b (GitHub release 61.0.2.jrc20261205b).
-- **Latest tagged build:** jrc20261215b. Builds 22a–24a of December are on the branch, untagged, and in no parameter release.
+- **Provisional parameter sets (2026-12-30):** LRR F 2026.12c-round6 runs jrc20261224a; LRR H 2026.12-r4 runs 09c plus `hi_floor` only. Mac executables only.
+- **Latest tagged build:** jrc20261215b. December builds 22a–24a and the decision-table manure fix (2e702ef) are on the branch, untagged.
+- **Latest build:** jrc20261231a. It and 30a are not committed yet.
 - **Details:** century_p_release_summary.md.
 
 | Build | Date | Primary feature | Status |
@@ -41,8 +44,11 @@
 | 22a (Dec) | 12-22 | Root water uptake makes up unmet demand only (`epco_mode`) | Opt-in; LRR F |
 | 23a (Dec) | 12-23 | Drought floor of the harvest index from plants.plt (`hi_floor`) | Opt-in; LRR H |
 | 24a (Dec) | 12-24 | Stem reserves fill grain in wheat, barley, triticale and rye (`stem_rsv`) | Opt-in; LRR F |
+| 2e702ef | 12-28 | Decision-table `manure` action now adds its nutrients (commit, no build name) | Always on; untagged |
+| 30a (Dec) | 12-30 | Minimum passive share of starting carbon (`passive_min`) | Not adopted; uncommitted; fitted in LRR F final fit |
+| 31a | 12-31 | Tillage factor in partly tilled layers fixed (`mgt_tillfactor.f90`) | Always on; uncommitted; only with a refit |
 
-- **Build names:** jrc2026MMDD + letter (e.g. 02a = jrc20261202a). 22a and 23a occur in both months; "(Dec)" marks the December builds.
-- **Superseded builds:** 22b, 29a and 30a (and the 15a fertilizer routing).
+- **Build names:** jrc2026MMDD + letter (e.g. 02a = jrc20261202a). 22a, 23a and 30a occur in both months; "(Dec)" marks the December builds.
+- **Superseded builds:** 22b, 29a and 30a, all from November (and the 15a fertilizer routing).
 - **Defaults:** "Default on" means used when the option file or setting is absent. LRR F and LRR H settings are provisional, not releases.
-- **Switches:** every change from 22a (Nov) on has a switch that reproduces the previous build, except the bug fixes in 09c, 15a and 15b.
+- **Switches:** every change from 22a (Nov) on has a switch that reproduces the previous build, except the bug fixes in 09c, 15a, 15b, 2e702ef and 31a.
