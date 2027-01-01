@@ -9,12 +9,12 @@ extended to the latest build with the per-build notes in this folder (`jrc<build
 - **Latest tagged build:** jrc20261215b (tag on branch `jrc/century-p`).
 - **Later untagged builds:**
   - Committed and on the fork: jrc20261222a, 23a and 24a (commit 6afd818; switches, off by default), then the decision-table manure fix (commit 2e702ef; always on, no build name of its own).
-  - Not committed: jrc20261230a (`passive_min`; in the working tree) and jrc20261231a (30a + tillage partial-layer fix; the fix is only a patch file). jrc20261231a is the latest build.
+  - Committed 2026-12-31: jrc20261230a (`passive_min`) and jrc20261231a (30a + tillage partial-layer fix). jrc20261231a is the latest build.
 - **Release builds:**
   - jrc20261209c, published as GitHub release 61.0.2.jrc20261209c (2026-12-28), is the exe of parameter release LRR P 2026.12-roundLb (released 2026-12-13; CURRENT).
   - jrc20261205b, published as GitHub release 61.0.2.jrc20261205b, is the exe of parameter release LRR P 2026.12-roundJ (superseded by Lb).
-- **Provisional parameter sets** (2026-12-30; Mac executables only, no Linux build, no GitHub release):
-  - LRR F 2026.12c-round6-provisional runs jrc20261224a. It replaces 2026.12 and 2026.12b, which use the same exe.
+- **Provisional parameter sets** (2026-12-31; Mac executables only, no Linux build, no GitHub release):
+  - LRR F 2026.12d-finalfit-provisional runs jrc20261231a. It replaces 2026.12c, which ran jrc20261224a.
   - LRR H 2026.12-r4-provisional runs jrc20261209c_hifloor, which is 09c plus `hi_floor` only.
 - **Naming:** `swatplus-61.0.2.jrc<yyyymmdd><letter>-<platform>-Rel`.
 - **Builds are cumulative.** Each build contains everything in the build before it.
@@ -505,7 +505,7 @@ them. Older executables read an unknown line as a crop list.
 - **Effect:** a decision-table application adds the same N and P as the same scheduled one. Gibbs CT and Shorter NT are unchanged.
 - **In builds:** jrc20261230a and 31a. Not in the release exes, and not in the LRR F or LRR H provisional exes.
 
-## jrc20261230a (2026-12-30): minimum passive share of starting carbon (opt-in; **Not adopted**; **Uncommitted**)
+## jrc20261230a (2026-12-30): minimum passive share of starting carbon (opt-in; **LRR F**; **Untagged**)
 
 - **Problem:** Mathers (2026) eq. 2 is fitted to the lowest carbon at each texture. On carbon-rich layers it gives a small
   passive share (0.26–0.27 at Rollette and Melfort), against 54–62 % measured as resistant carbon at four sites.
@@ -515,10 +515,10 @@ them. Older executables read an unknown line as a crop list.
 - **Off by default:** 633 LRR F values and test/jrc (10 files) are identical with the option off.
 - **LRR F trial (round 7, 0.55 with hs_rate refitted):** calibration scores and yields equal the current set. Results were
   mixed at carbon-rich sites and further from measured on farm fields (0.149 vs 0.184; measured 0.28 Mg C/ha/yr).
-- **Status:** not adopted (2026-12-30). It is one of the 13 fitted settings in the LRR F final fit, where the data so far
-  do not constrain it.
+- **Status:** the round 7 trial was not adopted. It is one of the 13 fitted settings of the LRR F final fit (release 2026.12d,
+  provisional); the data do not constrain it.
 
-## jrc20261231a (2026-12-31): tillage factor in partly tilled layers (always on; bug also upstream; **Uncommitted**; latest build)
+## jrc20261231a (2026-12-31): tillage factor in partly tilled layers (always on; bug also upstream; **Untagged**; latest build)
 
 - **Bug (`mgt_tillfactor.f90`, upstream since 2026-05-06):**
   - In a layer the implement only partly reaches, the tillage factor was multiplied by the share **not** tilled.
@@ -530,15 +530,14 @@ them. Older executables read an unknown line as a crop list.
   - LRR F (set 9200): soil C score −227.4 → −228.1; no-till gain in continuous wheat 1.06 → 1.38 Mg C/ha per 26 years;
     Indian Head yields up to 11 % higher.
   - LRR P: not tested.
-- **Watch for:** every released and provisional set was calibrated with the fault in. Use the fix only with a refit, not with those sets.
-- **Status:** used by the LRR F final fit (running on 2026-12-31) and planned for the LRR H final fit (set up, not started).
-- **Where:** regions/LRR_H/calibration/round4/tillage/tillfactor_partial_layer.patch. It is not yet in the shared source.
+- **Watch for:** every released and provisional set except LRR F 2026.12d was calibrated with the fault in. Use the fix only with a refit, not with those sets.
+- **Status:** used by the LRR F final fit (done 2026-12-31, release 2026.12d) and planned for the LRR H final fit (set up, not started).
+- **Where:** in the shared source; patch `jrc20261231a_till_partial.patch`. test/jrc expected output refreshed from this build.
 
 ---
 
 Sources: prototype_updates_combined.html (to jrc20261130c), `jrc20261202a_updates.md` … `jrc20261215a_updates.md`
-(15b is documented in `jrc20261215a_updates.md`), `jrc20261222a_updates.md` … `jrc20261224a_updates.md`, with their patches in this folder, the branch commit messages, and
+(15b is documented in `jrc20261215a_updates.md`), `jrc20261222a_updates.md` … `jrc20261231a_updates.md`, with their patches in this folder, the branch commit messages, and
 regions/LRR_F/calibration/round1/README.md for the LRR F adoption of 09a and 09b,
 regions/LRR_F/calibration/yield3 for 22a and 24a, regions/LRR_H/calibration/round1 for 23a,
 regions/LRR_F/calibration/round7 for 30a, and regions/LRR_H/calibration/round4/tillage and regions/LRR_F/calibration/final for 31a.
-30a and 31a have no `_updates.md` notes yet.

@@ -1,0 +1,28 @@
+diff --git a/src/mgt_tillfactor.f90 b/src/mgt_tillfactor.f90
+index d9707b1..da8f2ec 100644
+--- a/src/mgt_tillfactor.f90
++++ b/src/mgt_tillfactor.f90
+@@ -45,7 +45,7 @@
+           frac_mixed = 1.0
+         else if (soil(jj)%phys(l)%d > dtil .and. soil(jj)%phys(l-1)%d < dtil) then 
+            emix = emix * (dtil - soil(jj)%phys(l-1)%d) / soil(jj)%phys(l)%thick
+-           frac_mixed = 1.0 - (dtil - soil(jj)%phys(l-1)%d) / soil(jj)%phys(l)%thick
++           frac_mixed = (dtil - soil(jj)%phys(l-1)%d) / soil(jj)%phys(l)%thick
+         else
+            frac_mixed = 0.0
+            emix = 0.
+@@ -86,10 +86,12 @@
+             ! in mgt_biomix which computes the input biomix this subroutine,
+             soil(jj)%ly(l)%tillagef_biomix = zz * (csdr / (csdr + exp(m1 - m2*csdr)))
+           else
+-            soil(jj)%ly(l)%tillagef_tillmix = zz * (csdr / (csdr + exp(m1 - m2*csdr)))
++            if (frac_mixed > 0.) then
++              soil(jj)%ly(l)%tillagef_tillmix = zz * (csdr / (csdr + exp(m1 - m2*csdr)))
++            endif
+             ! Reduce till_mix by the fraction mixed in the soil layer and 
+             ! this occures with the tillage depth is inbetween soil layer depths
+-            if (soil(jj)%ly(l)%tillagef_tillmix > 0.) then 
++            if (soil(jj)%ly(l)%tillagef_tillmix > 0. .and. frac_mixed > 0.) then 
+               soil(jj)%ly(l)%tillagef_tillmix = soil(jj)%ly(l)%tillagef_tillmix * frac_mixed
+             endif
+           endif

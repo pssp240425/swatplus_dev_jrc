@@ -4,9 +4,9 @@
 - **Base:** swatplus-main snapshot of 2026-10-21 (61.0.2.106 line). Builds are cumulative.
 - **Release exe:** jrc20261209c (GitHub release 61.0.2.jrc20261209c), used by parameter release LRR P 2026.12-roundLb (CURRENT, 2026-12-13). The earlier
   release 2026.12-roundJ used jrc20261205b (GitHub release 61.0.2.jrc20261205b).
-- **Provisional parameter sets (2026-12-30):** LRR F 2026.12c-round6 runs jrc20261224a; LRR H 2026.12-r4 runs 09c plus `hi_floor` only. Mac executables only.
-- **Latest tagged build:** jrc20261215b. December builds 22a–24a and the decision-table manure fix (2e702ef) are on the branch, untagged.
-- **Latest build:** jrc20261231a. It and 30a are not committed yet.
+- **Provisional parameter sets (2026-12-31):** LRR F 2026.12d-finalfit runs jrc20261231a; LRR H 2026.12-r4 runs 09c plus `hi_floor` only. Mac executables only.
+- **Latest tagged build:** jrc20261215b. December builds 22a–24a and the decision-table manure fix (2e702ef), 30a and 31a are on the branch, untagged.
+- **Latest build:** jrc20261231a.
 - **Details:** century_p_release_summary.md.
 
 | Build | Date | Primary feature | Status |
@@ -45,8 +45,8 @@
 | 23a (Dec) | 12-23 | Drought floor of the harvest index from plants.plt (`hi_floor`) | Opt-in; LRR H |
 | 24a (Dec) | 12-24 | Stem reserves fill grain in wheat, barley, triticale and rye (`stem_rsv`) | Opt-in; LRR F |
 | 2e702ef | 12-28 | Decision-table `manure` action now adds its nutrients (commit, no build name) | Always on; untagged |
-| 30a (Dec) | 12-30 | Minimum passive share of starting carbon (`passive_min`) | Not adopted; uncommitted; fitted in LRR F final fit |
-| 31a | 12-31 | Tillage factor in partly tilled layers fixed (`mgt_tillfactor.f90`) | Always on; uncommitted; only with a refit |
+| 30a (Dec) | 12-30 | Minimum passive share of starting carbon (`passive_min`) | Opt-in; LRR F |
+| 31a | 12-31 | Tillage factor in partly tilled layers fixed (`mgt_tillfactor.f90`) | Always on; LRR F; only with a refit |
 
 - **Build names:** jrc2026MMDD + letter (e.g. 02a = jrc20261202a). 22a, 23a and 30a occur in both months; "(Dec)" marks the December builds.
 - **Superseded builds:** 22b, 29a and 30a, all from November (and the 15a fertilizer routing).
