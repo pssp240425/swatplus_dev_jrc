@@ -35,6 +35,10 @@
       logical :: seq_excl_litter = .false.
       !! Mathers passive-pool options (carbon_init.bsn, optional 2nd and 3rd values)
       real :: passive_cap = 0.96          !! frac |upper limit on Mathers passive fraction of layer C
+      !! jrc20261230a (carbon_opts.bsn): lower limit on the Mathers passive fraction of layer C, only where Mathers
+      !! 2026 eq. 2 applies (silt + clay >= 35 %). That line is fitted to the LOWEST carbon at each texture, so on
+      !! carbon-rich layers it is a floor in absolute carbon, not an estimate. 0 (default) = off
+      real :: passive_min = 0.
       !! CENTURY: fraction of applied manure / organic fertilizer organic matter that goes directly
       !! to slow humus (carbon_init.bsn 4th value); the rest goes to metabolic/structural litter.
       !! 0 (default) = all to litter (CENTURY/DayCent practice); < 0 = use 1 - rtof (rtof = 0.5)

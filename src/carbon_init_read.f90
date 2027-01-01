@@ -6,7 +6,7 @@
 !!    absent file -> default (0)
       use carbon_module, only : seq_excl_litter, passive_cap, mathers_fallback, org_to_hs, surf_resp_frac, surf_lig_k, surf_lig_ref, lyr_sorb, &
         abco2_file, soil_rsd_decay, soil_resp_frac, mix_fix, abg_resp_frac, csat_mult, csat_silt, till_pools, &
-        dom_frac, dom_jmax, dom_k, sfo_on, sfo_mix, sfo_k, sfo_bmix
+        dom_frac, dom_jmax, dom_k, sfo_on, sfo_mix, sfo_k, sfo_bmix, passive_min
       implicit none
       logical :: i_exist
       integer :: iu, eof, iv, ifb
@@ -121,6 +121,8 @@
             read (line(10:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf <= 1.) csat_silt = srf
           else if (line(1:13) == "abg_resp_frac") then
             read (line(14:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) abg_resp_frac = srf
+          else if (line(1:11) == "passive_min") then
+            read (line(12:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) passive_min = srf
           else if (line(1:14) == "soil_resp_frac") then
             read (line(15:), *, iostat=eof) srf; if (eof == 0 .and. srf >= 0. .and. srf < 1.) soil_resp_frac = srf
           end if
@@ -133,6 +135,7 @@
       write (9001,'(a,2f7.3)') " carbon opts: csat_mult, csat_silt (saturating humification; 0 = off) ", csat_mult, csat_silt
       write (9001,'(a,i2)') " carbon opts: till_pools (1 = tillage factor on slow + passive humus only) ", till_pools
       write (9001,'(a,f6.3)') " carbon opts: abg_resp_frac (above-ground residue C respired entering litter) ", abg_resp_frac
+      if (passive_min > 0.) write (9001,'(a,f6.3)') " carbon opts: passive_min (least passive share, silt + clay >= 35 %) ", passive_min
       write (9001,'(a,3f9.4)') " carbon opts: dom_frac, dom_jmax, dom_k (surface DOM route to slow humus; 0 = off) ", &
            dom_frac, dom_jmax, dom_k
       write (9001,'(a,i2,3f9.5)') " carbon opts: sfo_on, sfo_mix, sfo_k, sfo_bmix (surface organic layer, not soil; 0 = off) ", &

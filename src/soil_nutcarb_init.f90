@@ -198,6 +198,12 @@
               mathers_stable_carbon_pct = frac_hum_passive * soil(ihru)%phys(ly)%cbn
             end if
 
+            !! passive_min (carbon_opts.bsn, jrc20261230a): least passive share, only in the range of eq. 2
+            if (frac_hum_passive < passive_min .and. (soil(ihru)%phys(ly)%clay + soil(ihru)%phys(ly)%silt) >= 35.0) then
+              frac_hum_passive = passive_min
+              mathers_stable_carbon_pct = frac_hum_passive * soil(ihru)%phys(ly)%cbn
+            end if
+
             if (frac_hum_passive > passive_cap) then
               frac_hum_passive = passive_cap
               mathers_stable_carbon_pct = frac_hum_passive * soil(ihru)%phys(ly)%cbn !recalculate because of reduction in hp_cbn_frac 
